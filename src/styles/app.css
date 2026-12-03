@@ -479,3 +479,46 @@ select, input:not([type]), input[type="text"], textarea {
 .evac--quake { background: #8C1D18; }
 .evac ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; }
 .evac__when { opacity: .85; font-size: var(--t-sm); }
+.evac--clear { background: #2F7D4F; }
+.evac--clear .btn { color: #2F7D4F; }
+.btn--good { background: #2F7D4F; border-color: #2F7D4F; color: #fff; }
+/* incident log */
+.logx { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: var(--t-sm); }
+.logx li { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; align-items: baseline; }
+.logx time { font-variant-numeric: tabular-nums; color: var(--ink-3); white-space: nowrap; }
+.logx__kind { font-size: 11px; padding: 0 6px; border-radius: 3px; background: var(--panel-2); white-space: nowrap; }
+.logx__kind--alert, .logx__kind--support { background: #FBE9E7; color: #7A1712; }
+.logx__kind--decision, .logx__kind--situation { background: #E3F0EE; color: #125D66; }
+/* after-action report */
+.aar { inline-size: min(860px, 100%); }
+.aar h1 { font-size: 1.4rem; margin: 10px 0 2px; }
+.aar h2 { font-size: 1.05rem; margin: 18px 0 6px; border-block-end: 1px solid var(--rule); padding-block-end: 4px; }
+.aar__sub { margin: 0; color: var(--ink-2, #3B474D); }
+.aar__note { margin: 4px 0 0; font-size: var(--t-sm); color: var(--ink-3); }
+.aar__table { inline-size: 100%; border-collapse: collapse; font-size: var(--t-sm); }
+.aar__table th, .aar__table td { text-align: start; padding: 5px 8px; border-block-end: 1px solid var(--rule); vertical-align: top; }
+.aar__table th { background: var(--panel-2); }
+@media print {
+  body * { visibility: hidden; }
+  .aar, .aar * { visibility: visible; }
+  .aar-wrap { position: static; background: none; padding: 0; }
+  .aar { position: absolute; inset: 0 auto auto 0; inline-size: 100%; max-block-size: none; overflow: visible; box-shadow: none; border: 0; }
+  .no-print { display: none !important; }
+}
+/* statistics */
+.stats { inline-size: min(1040px, 100%); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 10px 0 4px; }
+.kpi { border: 1px solid var(--rule); border-radius: var(--r-sm); padding: 10px 12px; display: grid; gap: 2px; }
+.kpi__v { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kpi__l { font-size: var(--t-sm); color: var(--ink-3); }
+.stats__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
+.stats h3 { font-size: .95rem; margin: 14px 0 6px; }
+.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: var(--t-sm); }
+.bars li { display: grid; grid-template-columns: 9em 1fr auto; gap: 8px; align-items: center; }
+.bars__track { block-size: 12px; background: var(--panel-2); border-radius: 3px; overflow: hidden; }
+.bars__track span { display: block; block-size: 100%; border-radius: 3px; }
+.bars__value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* injured and hospitals */
+.casualty__table { margin-block: 8px; font-size: 13px; }
+.casualty__table tr.is-full td { color: #B3261E; }

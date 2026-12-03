@@ -11,6 +11,7 @@ import { API_MODE } from "../api/client";
 import { UserMenu } from "../auth/SignIn";
 import { phaseOf, useNow, verifierName } from "./verification";
 import { QuakeDecisionWindow } from "./QuakeDecision";
+import { StatsPanel } from "./Stats";
 import { ROMAN } from "./seismic";
 import type { Layers } from "../store/store";
 
@@ -19,6 +20,7 @@ function TopBar({ city }: { city: City }) {
   const run = useStore(activeRun);
   const resetDemo = useStore((s) => s.resetDemo);
   const [askReset, setAskReset] = useState(false);
+  const [stats, setStats] = useState(false);
   return (
     <header className="topbar">
       <div className="topbar__brand">
@@ -37,6 +39,7 @@ function TopBar({ city }: { city: City }) {
         <span className="topbar__mode" title={API_MODE === "mock" ? "النتائج من محرك بديل داخل المتصفح حتى ربط الخادم" : "متصل بخادم المشروع"}>
           {API_MODE === "mock" ? "بيانات محلية، غير متصل بالخادم" : "متصل بالخادم"}
         </span>
+        <button type="button" className="btn btn--ghost" onClick={() => setStats(true)}>الإحصائيات</button>
         <a className="btn btn--ghost" href="#/citizen" target="_blank" rel="noreferrer">فتح تطبيق المواطن</a>
         <UserMenu />
         {askReset ? (
@@ -46,6 +49,7 @@ function TopBar({ city }: { city: City }) {
             <button type="button" className="btn btn--ghost btn--small" onClick={() => setAskReset(false)}>تراجع</button>
           </span>
         ) : <button type="button" className="btn btn--ghost" onClick={() => setAskReset(true)}>إعادة التجربة</button>}
+        {stats && <StatsPanel city={city} onClose={() => setStats(false)} />}
         <small className="topbar__ver" title="رقم النسخة المنشورة؛ إن لم يتغير بعد التحديث فالمتصفح يعرض نسخة قديمة">نسخة {__BUILD_ID__}</small>
       </div>
     </header>

@@ -4,11 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { City, HazardType } from "../data/city";
 import type { Closure, FacilityAssessment, FacilityState, Incident, Report, Task } from "../api/contracts";
-import { useStore, activeRun, busyTeams, closuresIn, elapsedNow, facilityStateOf, isActiveTask, taskProgress } from "../store/store";
+import { useStore, activeRun, busyTeams, closuresIn, elapsedNow, facilityStateOf, isActiveTask, patientCount, taskProgress } from "../store/store";
 import { activeIncident, closedRoadIds, scenarioOf, useAssessment } from "../store/derived";
 import { useSession } from "../auth/session";
 import { DEMO_SPEEDUP, METHOD, fieldReport, methodFor, phaseOf, teamTrip, useNow, verifierName, verifyTeams } from "./verification";
 import { SeismicDecision } from "./QuakeDecision";
+import { AfterActionReport, IncidentLog } from "./AfterAction";
 import { QUAKE_ALERT } from "./seismic";
 import { MAX_EVACUATION_M, PROCESSING_SECONDS, REGIONAL_SUPPORT, localUnits, situationReport } from "./situation";
 import { requestRoute } from "../api/client";
@@ -38,7 +39,7 @@ function IncidentPanel({ city, inc }: { city: City; inc: Incident }) {
   const isActive = useStore((s) => s.activeIncidentId === inc.id);
   const reports = useStore((s) => s.reports);
   const tasks = useStore((s) => s.tasks);
-  const { startRun, setActiveIncident, setIncidentStatus } = useStore.getState();
+  const { startRun, setActiveIncident, setIncidentStatus, declareAllClear } = useStore.getState();
   const templates = city.scenarios.filter((s) => s.type === inc.incidentType);
   const [template, setTemplate] = useState(inc.scenarioId ?? templates[0]?.id ?? "");
   const linked = reports.filter((r) => r.incidentId === inc.id);
@@ -54,6 +55,7 @@ function IncidentPanel({ city, inc }: { city: City; inc: Incident }) {
   const working = myTasks.filter(isActiveTask).length;
   // asked on the page, not with window.confirm: some browsers block that dialog silently
   const [askClose, setAskClose] = useState(false);
+  const [aar, setAar] = useState(false);
   const close = () => { setIncidentStatus(inc.id, "closed"); setAskClose(false); };
 
   return (
@@ -90,7 +92,13 @@ function IncidentPanel({ city, inc }: { city: City; inc: Incident }) {
         </div>
       )}
       {inc.status === "closed" && <p className="hint">الحادثة مغلقة، وأُعيدت وحداتها متاحة.</p>}
-      {inc.broadcast && inc.status !== "closed" && (
+      {(inc.broadcast || inc.evacuation || inc.disaster) && inc.status !== "closed" && !inc.allClear && (
+        <div className="row-actions">
+          <button type="button" className="btn btn--good" onClick={() => declareAllClear(inc.id)}>إعلان انتهاء الخطر للمواطنين</button>
+        </div>
+      )}
+      {inc.allClear && <p className="hint">أُعلن انتهاء الخطر للمواطنين {ago(inc.allClear.issuedAt)}، وتوقفت التنبيهات.</p>}
+      {inc.broadcast && inc.status !== "closed" && !inc.allClear && (
         <div className="broadcast" role="status">
           <p><strong>أُرسل «{QUAKE_ALERT.title}» لكل مستخدمي تطبيق المواطن</strong> {ago(inc.broadcast.issuedAt)}.</p>
           <p className="hint">الزلزال يشمل كامل المدينة؛ يبقى التنبيه ظاهرًا عند الجميع حتى إغلاق الحادثة.</p>
@@ -119,13 +127,95 @@ function IncidentPanel({ city, inc }: { city: City; inc: Incident }) {
             {run && <RunSummary />}
           </Section>
           {run?.status === "finished" && <SituationSection city={city} inc={inc} />}
+          {run?.status === "finished" && <CasualtySection city={city} inc={inc} />}
           {run?.status === "finished" && <AssessmentSection city={city} />}
           <DispatchSection city={city} inc={inc} />
         </>
       )}
 
       {!isActive && myTasks.length > 0 && <p className="hint">{fmt(myTasks.length)} مهمة مسندة لهذه الحادثة.</p>}
+
+      <Section
+        title="سجل الأحداث"
+        aside={<button type="button" className={`btn btn--small ${inc.status === "closed" ? "btn--primary" : ""}`} onClick={() => setAar(true)}>تقرير ما بعد الحادثة</button>}
+      >
+        <IncidentLog inc={inc} />
+      </Section>
+      {aar && <AfterActionReport city={city} inc={inc} onClose={() => setAar(false)} />}
     </>
+  );
+}
+
+/**
+ * The injured: the estimate from the calculation (or the reports, if more), how many the
+ * ambulances took to which hospital, and what is left. A full hospital takes no more patients
+ * and drops out of the guidance; the rest go to the next nearest, then outside the city.
+ */
+function CasualtySection({ city, inc }: { city: City; inc: Incident }) {
+  const count = useStore(useShallow((s) => patientCount(s, inc)));
+  const tasks = useStore((s) => s.tasks);
+  const { transportPatients, transferOutside } = useStore.getState();
+  const left = Math.max(0, count.total - count.placed);
+  const ambulances = tasks
+    .filter((t) => t.incidentId === inc.id && isActiveTask(t))
+    .map((t) => city.units.find((u) => u.id === t.unitId))
+    .filter((u) => u && u.specialty === "ambulance");
+  const seats = ambulances.reduce((n, u) => n + (u?.patientCapacity ?? 0), 0);
+  const hospitals = city.facilities.filter((f) => f.kind === "hospital");
+  const freeBeds = hospitals.filter((f) => f.status === "open").reduce((n, f) => n + Math.max(0, f.capacity - f.occupancy), 0);
+  const mine = inc.casualties?.atHospital ?? {};
+  if (!count.total) return null;
+  return (
+    <Section title="المصابون والمشافي">
+      <dl className="kv kv--tight">
+        <div><dt>المصابون (تقدير)</dt><dd><strong>{fmt(count.total)}</strong></dd></div>
+        <div><dt>نُقلوا إلى مشافي المدينة</dt><dd>{fmt(count.atHospital)}</dd></div>
+        {count.outside > 0 && <div><dt>حُوّلوا خارج المدينة</dt><dd>{fmt(count.outside)}</dd></div>}
+        <div><dt>ينتظرون النقل</dt><dd>{fmt(left)}</dd></div>
+        <div><dt>أسرّة شاغرة في المدينة</dt><dd>{fmt(freeBeds)}</dd></div>
+      </dl>
+      <p className="hint">التقدير نسبة من السكان في المباني المتضررة حسب نوع الخطر، ولا يقل عن عدد المصابين في البلاغات.</p>
+
+      {hospitals.length > 0 && (
+        <table className="aar__table casualty__table">
+          <thead><tr><th>المشفى</th><th>من هذه الحادثة</th><th>الإشغال</th><th>الحالة</th></tr></thead>
+          <tbody>
+            {hospitals.map((f) => {
+              const free = Math.max(0, f.capacity - f.occupancy);
+              const state = f.status !== "open" ? (FACILITY_STATUS[f.status]?.label ?? "مغلق") : free === 0 ? "ممتلئ، غير متاح" : `${fmt(free)} سرير شاغر`;
+              return (
+                <tr key={f.id} className={f.status !== "open" || free === 0 ? "is-full" : ""}>
+                  <td>{f.name}</td>
+                  <td>{mine[f.id] ? fmt(mine[f.id]) : "—"}</td>
+                  <td>{fmt(f.occupancy)} / {fmt(f.capacity)}</td>
+                  <td>{state}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+
+      {inc.status !== "closed" && left > 0 && (
+        <>
+          {ambulances.length === 0
+            ? <p className="hint">لا إسعاف مسند لهذه الحادثة بعد: أسند سيارة إسعاف من «إسناد الوحدات» لنقل المصابين.</p>
+            : <p className="hint">{fmt(ambulances.length)} سيارة إسعاف تتسع لـ{fmt(seats)} مصاب في الرحلة: نحو {fmt(Math.ceil(left / Math.max(1, seats)))} رحلة لنقل الباقين.</p>}
+          <div className="row-actions">
+            {freeBeds > 0 && (
+              <button type="button" className="btn btn--primary" disabled={!ambulances.length} onClick={() => transportPatients(inc.id)}>نقل المصابين إلى المشافي</button>
+            )}
+            {freeBeds === 0 && (
+              <>
+                <p className="hint">امتلأت كل مشافي المدينة.</p>
+                <button type="button" className="btn btn--danger" onClick={() => transferOutside(inc.id)}>تحويل المتبقين ({fmt(left)}) إلى مشافٍ خارج المدينة</button>
+              </>
+            )}
+          </div>
+        </>
+      )}
+      {left === 0 && <p className="hint">كل المصابين المقدّرين لهذه الحادثة لهم أسرّة.</p>}
+    </Section>
   );
 }
 
@@ -862,7 +952,7 @@ function FacilitiesOverview({ city }: { city: City }) {
               <button type="button" onClick={() => select({ kind: "facility", id: f.id })}>
                 <span className="chip" style={{ ["--c" as string]: st.color }}>{st.label}</span>
                 <span className="fac-list__name">{f.name}{states[f.id]?.closedByIncident && f.status === "closed" ? " · منطقة حادثة" : states[f.id] ? " · معدّل" : ""}</span>
-                <span className="fac-list__cap">{f.status === "open" ? `${fmt(Math.max(0, f.capacity - f.occupancy))} ${FACILITY[f.kind].unit} متاح` : "غير متاح"}</span>
+                <span className="fac-list__cap">{f.status === "open" && f.capacity - f.occupancy > 0 ? `${fmt(f.capacity - f.occupancy)} ${FACILITY[f.kind].unit} متاح` : f.status === "open" ? "ممتلئ، غير متاح" : "غير متاح"}</span>
               </button>
             </li>
           );

@@ -26,6 +26,19 @@ export interface Report {
   seismic?: { intensity: number; pga: number; strong: boolean; at: string };
 }
 
+/** UI: one line of the operations log (what happened, when, who did it). */
+export interface LogEntry {
+  id: string;
+  /** Wall clock ISO. */
+  at: string;
+  kind: "report" | "verify" | "decision" | "run" | "situation" | "alert" | "unit" | "support" | "status";
+  text: string;
+  incidentId?: string;
+  reportId?: string;
+  /** Who did it (signed-in name), when it was a person. */
+  by?: string;
+}
+
 /** A verification team sent to a report (UI addition; not in Madar's backend). */
 export interface Verification {
   id: string;
@@ -70,6 +83,10 @@ export interface Incident {
   support?: { level: "regional" | "national"; requestedAt: string; units: number };
   /** UI, earthquake: the alert sent to every user of the citizen app when the report was accepted. */
   broadcast?: { issuedAt: string };
+  /** UI: patients taken to hospitals (by hospital id), and those sent to hospitals outside the city. */
+  casualties?: { atHospital: Record<string, number>; outside: number };
+  /** UI: the room announced that the danger is over; alerts give way to the all-clear message. */
+  allClear?: { issuedAt: string };
   /** UI: declared disaster; every citizen gets an alert. */
   disaster?: { declaredAt: string };
 }

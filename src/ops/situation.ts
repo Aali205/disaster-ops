@@ -44,6 +44,14 @@ export function unitsNeeded(m: SituationMetrics): number {
   return Math.min(14, 3 + Math.floor(m.areaM2 / 500_000) + Math.floor(m.people / 800));
 }
 
+/** Share of the people inside the hazard who need a hospital, by hazard type (training values). */
+const INJURY_RATE: Record<HazardType, number> = { fire: 0.03, flood: 0.01, chemical: 0.05, earthquake: 0.04 };
+
+/** Injured who need a hospital: from the hazard's reach, or the reports' own estimates if more. */
+export function injuredEstimate(m: SituationMetrics, type: HazardType, reportedInjured: number): number {
+  return Math.max(Math.round(m.people * INJURY_RATE[type]), reportedInjured);
+}
+
 /** Most units a regional support request brings in. */
 export const REGIONAL_SUPPORT = 4;
 /** Widest evacuation, metres. */

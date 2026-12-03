@@ -577,7 +577,7 @@ export function MapView({ city, mode, picked, onPick, guide, focus = "shelter" }
             ctx.setLineDash([8, 6]); ctx.strokeStyle = "#B3261E"; ctx.lineWidth = 3;
             ctx.strokeRect(x0 + 2, y0 + 2, x1 - x0 - 4, y1 - y0 - 4); ctx.setLineDash([]);
           }
-          if (i.evacuation) {
+          if (i.evacuation && !i.allClear) {
             // evacuation zone: red dashed circle at its real size
             const r = i.evacuation.radiusM * cam.current.scale;
             ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2);

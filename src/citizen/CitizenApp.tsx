@@ -11,6 +11,7 @@ import { HAZARD, ago, fmt } from "../ui/theme";
 import { HazardIcon } from "../ui/icons";
 import { EscapeGuide } from "./EscapeGuide";
 import { QUAKE_ALERT } from "../ops/seismic";
+import { ALL_CLEAR } from "../ops/alerts";
 import { useSession } from "../auth/session";
 import { UserMenu } from "../auth/SignIn";
 
@@ -67,9 +68,35 @@ function Track({ r, city }: { r: Report; city: City }) {
   );
 }
 
+/**
+ * The danger is over. Everyone sees it after a city-wide alert (earthquake, disaster); after an
+ * evacuation order only those whose report lay inside it. Shown for 12 hours, until dismissed.
+ */
+function AllClear({ reports }: { reports: Report[] }) {
+  const incidents = useStore((s) => s.incidents);
+  const key = "disaster-ops/all-clear-seen";
+  const [seen, setSeen] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(key) || "[]"); } catch { return []; } });
+  const inc = incidents
+    .filter((i) => i.allClear && !seen.includes(i.id) && Date.now() - Date.parse(i.allClear.issuedAt) < 12 * 3600_000)
+    .filter((i) => i.broadcast || i.disaster || (i.evacuation && reports.some((r) =>
+      Math.hypot(r.location[0] - i.location[0], r.location[1] - i.location[1]) <= i.evacuation!.radiusM)))
+    .sort((a, b) => b.allClear!.issuedAt.localeCompare(a.allClear!.issuedAt))[0];
+  if (!inc) return null;
+  const msg = ALL_CLEAR[inc.incidentType];
+  const dismiss = () => { const next = [...seen, inc.id]; setSeen(next); localStorage.setItem(key, JSON.stringify(next)); };
+  return (
+    <section className="evac evac--clear" role="status">
+      <strong>{msg.title}</strong>
+      <ul>{msg.lines.map((l) => <li key={l}>{l}</li>)}</ul>
+      <p className="evac__when">من غرفة العمليات {ago(inc.allClear!.issuedAt)}</p>
+      <button type="button" className="btn btn--small" onClick={dismiss}>حسنًا</button>
+    </section>
+  );
+}
+
 /** An accepted earthquake: every user of the app gets this, wherever they are. */
 function QuakeAlert() {
-  const inc = useStore((s) => s.incidents.find((i) => i.status !== "closed" && i.broadcast));
+  const inc = useStore((s) => s.incidents.find((i) => i.status !== "closed" && i.broadcast && !i.allClear));
   if (!inc) return null;
   return (
     <section className="evac evac--quake" role="alert">
@@ -83,7 +110,7 @@ function QuakeAlert() {
 /** A declared disaster: every citizen sees this, whatever they reported. */
 function DisasterAlert() {
   const incidents = useStore((s) => s.incidents);
-  const inc = incidents.find((i) => i.status !== "closed" && i.disaster);
+  const inc = incidents.find((i) => i.status !== "closed" && i.disaster && !i.allClear);
   if (!inc) return null;
   return (
     <section className="evac evac--disaster" role="alert">
@@ -100,7 +127,7 @@ function EvacuationAlert({ city, reports }: { city: City; reports: Report[] }) {
   const [open, setOpen] = useState(false);
   let hit: { r: Report; label: string; radius: number; widened?: boolean } | null = null;
   for (const inc of incidents) {
-    if (inc.status === "closed" || !inc.evacuation) continue;
+    if (inc.status === "closed" || !inc.evacuation || inc.allClear) continue;
     const r = reports.find((x) => x.status !== "rejected" &&
       Math.hypot(x.location[0] - inc.location[0], x.location[1] - inc.location[1]) <= inc.evacuation!.radiusM);
     if (r) { hit = { r, label: HAZARD[inc.incidentType].label, radius: inc.evacuation.radiusM, widened: inc.evacuation.widened }; break; }
@@ -159,6 +186,7 @@ export function CitizenApp({ city }: { city: City }) {
           </nav>
         </header>
 
+        <AllClear reports={my} />
         <QuakeAlert />
         <DisasterAlert />
         <EvacuationAlert city={city} reports={my} />

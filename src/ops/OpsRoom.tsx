@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { City } from "../data/city";
 import { useStore, activeRun, elapsedNow } from "../store/store";
 import { activeIncident } from "../store/derived";
@@ -9,14 +9,16 @@ import { C, CLASS, DAMAGE, HAZARD, REPORT_STATUS, ago, clock, fmt } from "../ui/
 import { HazardIcon } from "../ui/icons";
 import { API_MODE } from "../api/client";
 import { UserMenu } from "../auth/SignIn";
-import { phaseOf, useNow } from "./verification";
-const DRONE = "مسيّرة ";
+import { phaseOf, useNow, verifierName } from "./verification";
+import { QuakeDecisionWindow } from "./QuakeDecision";
+import { ROMAN } from "./seismic";
 import type { Layers } from "../store/store";
 
 function TopBar({ city }: { city: City }) {
   const elapsed = useStore(elapsedNow);
   const run = useStore(activeRun);
   const resetDemo = useStore((s) => s.resetDemo);
+  const [askReset, setAskReset] = useState(false);
   return (
     <header className="topbar">
       <div className="topbar__brand">
@@ -37,7 +39,14 @@ function TopBar({ city }: { city: City }) {
         </span>
         <a className="btn btn--ghost" href="#/citizen" target="_blank" rel="noreferrer">فتح تطبيق المواطن</a>
         <UserMenu />
-        <button type="button" className="btn btn--ghost" onClick={() => { if (confirm("إعادة التجربة إلى بلاغاتها الأولى؟ ستُحذف البلاغات والمهام المحلية في هذا المتصفح.")) resetDemo(); }}>إعادة التجربة</button>
+        {askReset ? (
+          <span className="ask ask--inline" role="alertdialog" aria-label="تأكيد إعادة التجربة">
+            <span>تُحذف البلاغات والمهام المحلية في هذا المتصفح.</span>
+            <button type="button" className="btn btn--danger btn--small" onClick={() => { resetDemo(); setAskReset(false); }} autoFocus>تأكيد الإعادة</button>
+            <button type="button" className="btn btn--ghost btn--small" onClick={() => setAskReset(false)}>تراجع</button>
+          </span>
+        ) : <button type="button" className="btn btn--ghost" onClick={() => setAskReset(true)}>إعادة التجربة</button>}
+        <small className="topbar__ver" title="رقم النسخة المنشورة؛ إن لم يتغير بعد التحديث فالمتصفح يعرض نسخة قديمة">نسخة {__BUILD_ID__}</small>
       </div>
     </header>
   );
@@ -57,7 +66,7 @@ function Queue() {
     const v = live.find((x) => x.reportId === id);
     if (!v) return "";
     const p = phaseOf(v, now);
-    const who = v.method === "drone" ? `${DRONE}${v.teamName}` : v.teamName;
+    const who = verifierName(v);
     return p.phase === "en_route" ? ` · ${who} ${v.method === "drone" ? "في الجو" : "في الطريق"} (${fmt(p.secondsLeft)} ث)`
       : p.phase === "on_site" ? ` · ${who} ${v.method === "drone" ? "فوق الموقع" : "في الموقع"}`
       : " · وصل تقرير التحقق";
@@ -84,7 +93,7 @@ function Queue() {
                       <span className="card__time">{ago(r.receivedAt)}</span>
                     </span>
                     <span className="card__text">{r.description}</span>
-                    <span className={`card__status ${verifyNote(r.id).includes("تقرير") ? "is-new" : ""}`}>{REPORT_STATUS[r.status]}{r.estimatedInjured ? ` · ${fmt(r.estimatedInjured)} مصاب تقديريًا` : ""}{verifyNote(r.id)}</span>
+                    <span className={`card__status ${verifyNote(r.id).includes("تقرير") ? "is-new" : ""}`}>{REPORT_STATUS[r.status]}{r.estimatedInjured ? ` · ${fmt(r.estimatedInjured)} مصاب تقديريًا` : ""}{r.seismic ? ` · مقياس الاهتزاز ${ROMAN[r.seismic.intensity]}${r.seismic.strong ? "، قوي" : "، ضعيف"}` : verifyNote(r.id)}</span>
                   </span>
                 </button>
               </li>
@@ -111,7 +120,7 @@ function Queue() {
                     <span className="card__text">{i.title}</span>
                     {i.situation?.settled && (
                       <span className={`card__status ${i.situation.verdict === "out_of_control" ? "is-alarm" : ""}`}>
-                        {i.situation.verdict === "out_of_control" ? "خارج نطاق السيطرة" : "تحت السيطرة"}{i.evacuation ? " · أمر إخلاء" : ""}
+                        {i.disaster ? "حالة كارثة" : i.situation.verdict === "out_of_control" ? "خارج نطاق السيطرة" : "تحت السيطرة"}{i.evacuation ? " · أمر إخلاء" : ""}{i.support ? ` · دعم خارجي ${fmt(i.support.units)}` : ""}
                       </span>
                     )}
                   </span>
@@ -213,6 +222,7 @@ export function OpsRoom({ city }: { city: City }) {
         <Timeline />
       </main>
       <Detail city={city} />
+      <QuakeDecisionWindow />
     </div>
   );
 }

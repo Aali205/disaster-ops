@@ -3,11 +3,12 @@
 // Runs are recomputed on demand (same scenario + seed -> same run) and are not persisted.
 
 import { create } from "zustand";
-import { placeScenario, type City, type HazardType, type XY } from "../data/city";
+import { placeScenario, type City, type HazardType, type Unit, type XY } from "../data/city";
 import type { Closure, FacilityState, Incident, Report, SimulationRun, Task, Verification } from "../api/contracts";
 import { facilitiesInArea, methodFor, phaseOf, teamTrip, verifyTeams } from "../ops/verification";
-import { PROCESSING_SECONDS, evacuationRadius, situationMetrics, situationReport } from "../ops/situation";
+import { MAX_EVACUATION_M, PROCESSING_SECONDS, REGIONAL_SUPPORT, evacuationRadius, situationMetrics, situationReport, unitsNeeded, type Support } from "../ops/situation";
 import { SPECIALTY_FOR } from "../ui/theme";
+import { seismicReading } from "../ops/seismic";
 import { requestRoute, requestRun } from "../api/client";
 
 const STORAGE_KEY = "disaster-ops/v1";
@@ -31,6 +32,8 @@ interface Persisted {
   closures: Closure[];
   facilityStates: Record<string, FacilityState>;
   verifications: Verification[];
+  /** Support units from outside the city; they join the city's units. */
+  aidUnits: Unit[];
 }
 
 interface State extends Persisted {
@@ -70,6 +73,12 @@ interface State extends Persisted {
   orderEvacuation: (incidentId: string) => void;
   /** Send the nearest suitable free units until the incident has `needed`. Returns how many were sent. */
   dispatchSuggested: (incidentId: string, needed: number, excludedRoadIds: string[]) => number;
+  /** Bring in units from outside the city and send them to the incident. Returns how many came. */
+  requestSupport: (incidentId: string, level: Support, excludedRoadIds: string[]) => number;
+  /** Make the evacuation zone half again as wide (up to MAX_EVACUATION_M). */
+  widenEvacuation: (incidentId: string) => void;
+  /** Last stage: declared disaster, alert to every citizen, national support for the units still missing. */
+  declareDisaster: (incidentId: string, excludedRoadIds: string[]) => void;
   /** Apply a situation report whose processing time is over. */
   settleSituation: (incidentId: string) => void;
   assignUnit: (incidentId: string, unitId: string, excludedRoadIds: string[]) => Task;
@@ -106,13 +115,30 @@ function seedData(): Persisted {
   const incidents: Incident[] = [
     { id: "inc-seed-1", incidentNumber: "ح-٠٠١", incidentType: "fire", title: "حريق مساحة مشجرة شمال شرق المدينة", location: [4750, 4750], severity: "high", status: "confirmed", reportIds: ["rep-seed-4"], scenarioId: "scenario-woodland", runId: null, verifiedAt: iso(12) },
   ];
-  return { reports, incidents, tasks: [], closures: [], facilityStates: {}, verifications: [] };
+  return { reports, incidents, tasks: [], closures: [], facilityStates: {}, verifications: [], aidUnits: [] };
+}
+
+/**
+ * A task of a closed (or missing) incident is finished, so its unit is free again. Closing an
+ * incident does this already; this also cleans up tasks saved by older versions, or a close that
+ * another tab's stale write undid. Runs on load, on every sync from another tab, and on every change.
+ */
+function releaseClosedTasks(p: Persisted): Persisted {
+  const open = new Set(p.incidents.filter((i) => i.status !== "closed").map((i) => i.id));
+  const working: Task["status"][] = ["pending", "accepted", "en_route", "on_site", "in_progress"];
+  let changed = false;
+  const tasks = p.tasks.map((t) => {
+    if (!working.includes(t.status) || open.has(t.incidentId)) return t;
+    changed = true;
+    return { ...t, status: "completed" as const };
+  });
+  return changed ? { ...p, tasks } : p;
 }
 
 function load(): Persisted {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return { closures: [], facilityStates: {}, verifications: [], ...JSON.parse(raw) };
+    if (raw) return releaseClosedTasks({ closures: [], facilityStates: {}, verifications: [], aidUnits: [], ...JSON.parse(raw) });
   } catch { /* fall through to seed */ }
   return seedData();
 }
@@ -135,7 +161,7 @@ export const useStore = create<State>((set, get) => ({
   layers: { terrain: true, buildings: true, hazard: true, grid: false, wind: true, assessment: true },
   pickMode: false,
 
-  setCity: (c) => set({ baseCity: c, city: withFacilityStates(c, get().facilityStates) }),
+  setCity: (c) => set({ baseCity: c, city: withFacilityStates(c, get().facilityStates, get().aidUnits) }),
   select: (selection) => set({ selection }),
   setActiveIncident: (id) => {
     set({ activeIncidentId: id, frameIndex: 0, playing: false });
@@ -153,11 +179,17 @@ export const useStore = create<State>((set, get) => ({
       id: uid("rep"), trackingCode: trackingCode(), clientRequestId: crypto.randomUUID(),
       incidentType, description, location, estimatedInjured, status: "received",
       receivedAt: new Date().toISOString(), incidentId: null, ownerId,
+      ...(incidentType === "earthquake" ? { seismic: undefined as Report["seismic"] } : {}),
     };
+    if (incidentType === "earthquake") report.seismic = seismicReading(report.id, report.receivedAt);
     set((s) => ({ reports: [report, ...s.reports] }));
-    // the nearest free verification team leaves at once; if none is free, the room sends one later
+    // an earthquake already accepted: the report joins it; the whole city has the alert already
+    const quake = get().incidents.find((i) => i.incidentType === "earthquake" && i.status !== "closed" && i.broadcast);
+    if (incidentType === "earthquake" && quake) get().attachToIncident(report.id, quake.id);
+    // the nearest free verification team leaves at once; if none is free, the room sends one later.
+    // Earthquakes get no team: the room reads its seismometer and decides.
     const s = get();
-    if (s.city) {
+    if (s.city && incidentType !== "earthquake") {
       const busy = busyTeams(s.verifications, Date.now());
       const now = elapsedNow(s);
       const closed = closuresIn(s.closures, now, now + s.windowMinutes * 60).map((c) => c.roadId);
@@ -182,10 +214,19 @@ export const useStore = create<State>((set, get) => ({
       severity: r.estimatedInjured > 2 ? "high" : r.estimatedInjured > 0 ? "medium" : "low",
       status: "confirmed", reportIds: [id], scenarioId: null, runId: null, verifiedAt: new Date().toISOString(),
     };
-    // hospitals and shelters in the report's area close while the incident lasts
     const s0 = get();
+    const quake = incidentType === "earthquake";
+    if (quake && s0.city) {
+      // an earthquake shakes the whole city: the incident sits at its centre and every citizen is alerted
+      const g = s0.city.grid;
+      Object.assign(incident, {
+        title: "زلزال على كامل المدينة", location: [(g.cols * g.cellSize) / 2, (g.rows * g.cellSize) / 2] as XY,
+        severity: "high", broadcast: { issuedAt: new Date().toISOString() },
+      });
+    }
+    // hospitals and shelters in the report's area close while the incident lasts (not for a city-wide quake)
     const facilityStates = { ...s0.facilityStates };
-    for (const { f } of s0.city ? facilitiesInArea(s0.city, r.location) : []) {
+    for (const { f } of s0.city && !quake ? facilitiesInArea(s0.city, r.location) : []) {
       const st = facilityStateOf(s0, f.id);
       facilityStates[f.id] = { ...st, status: "closed", closedByIncident: incident.id, version: st.version + 1 };
     }
@@ -196,8 +237,11 @@ export const useStore = create<State>((set, get) => ({
       selection: { kind: "incident", id: incident.id },
       frameIndex: 0,
       facilityStates,
-      city: s.baseCity && withFacilityStates(s.baseCity, facilityStates),
+      city: s.baseCity && withFacilityStates(s.baseCity, facilityStates, s.aidUnits),
     }));
+    // the damage calculation starts at once for an earthquake
+    const scen = quake ? s0.city?.scenarios.find((x) => x.type === "earthquake") : undefined;
+    if (scen) void get().startRun(incident.id, scen.id, true);
     return incident;
   },
   attachToIncident: (reportId, incidentId) =>
@@ -242,12 +286,13 @@ export const useStore = create<State>((set, get) => ({
     const run = inc?.runId ? runs[inc.runId] : undefined;
     if (!city || !inc || !run || run.status !== "finished") return;
     const units = reevaluate ? tasks.filter((t) => t.incidentId === incidentId && isActiveTask(t)).length : undefined;
-    const { verdict } = situationReport(city, run, units);
+    const support = inc.support?.level;
+    const { verdict } = situationReport(city, run, { units, round: reevaluate && inc.situation?.runId === run.runId ? inc.situation.round + 1 : 1, support });
     const readyAt = new Date(Date.now() + PROCESSING_SECONDS * 1000).toISOString();
     const round = reevaluate && inc.situation?.runId === run.runId ? inc.situation.round + 1 : 1;
     set((s) => ({ incidents: s.incidents.map((i) => (i.id !== incidentId ? i : {
       ...i, status: ["new", "confirmed", "assigned", "contained"].includes(i.status) ? "in_progress" as const : i.status,
-      situation: { runId: run.runId, readyAt, verdict, settled: false, round, units },
+      situation: { runId: run.runId, readyAt, verdict, settled: false, round, units, support },
     })) }));
     setTimeout(() => get().settleSituation(incidentId), PROCESSING_SECONDS * 1000);
   },
@@ -288,6 +333,46 @@ export const useStore = create<State>((set, get) => ({
     for (const { u } of pick) get().assignUnit(incidentId, u.id, excludedRoadIds);
     return pick.length;
   },
+  requestSupport: (incidentId, level, excludedRoadIds) => {
+    const { city, baseCity, incidents, tasks, runs, aidUnits } = get();
+    const inc = incidents.find((i) => i.id === incidentId);
+    const run = inc?.runId ? runs[inc.runId] : undefined;
+    if (!city || !baseCity || !inc || !run || run.status !== "finished") return 0;
+    const working = tasks.filter((t) => t.incidentId === incidentId && isActiveTask(t)).length;
+    const missing = Math.max(0, unitsNeeded(situationMetrics(city, run)) - working);
+    const count = level === "regional" ? Math.min(REGIONAL_SUPPORT, missing) : missing;
+    if (!count) return 0;
+    // support drives in from the edge of the city nearest the incident
+    const xs = baseCity.nodes.map((n) => n.x), ys = baseCity.nodes.map((n) => n.y);
+    const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const [ix, iy] = inc.location;
+    const edges: XY[] = [[minX, iy], [maxX, iy], [ix, minY], [ix, maxY]];
+    const gate = edges.sort((a, b) => Math.hypot(a[0] - ix, a[1] - iy) - Math.hypot(b[0] - ix, b[1] - iy))[0];
+    const node = baseCity.nodes.reduce((best, n) => (Math.hypot(n.x - gate[0], n.y - gate[1]) < Math.hypot(best.x - gate[0], best.y - gate[1]) ? n : best));
+    const kinds = SPECIALTY_FOR[inc.incidentType];
+    const word = level === "regional" ? "دعم إقليمي" : "دعم وطني";
+    const start = aidUnits.length;
+    const fresh: Unit[] = Array.from({ length: count }, (_, k) => {
+      const tpl = baseCity.units.find((u) => u.specialty === kinds[k % kinds.length])!;
+      return { ...tpl, id: `aid-${start + k + 1}`, name: `وحدة ${word} ${start + k + 1}`, station: `aid-${level}`, status: "available", node: node.id, x: node.x, y: node.y };
+    });
+    const all = [...aidUnits, ...fresh];
+    set((s) => ({
+      aidUnits: all,
+      city: withFacilityStates(baseCity, s.facilityStates, all),
+      incidents: s.incidents.map((i) => (i.id === incidentId ? { ...i, support: { level, requestedAt: new Date().toISOString(), units: (i.support?.units ?? 0) + count } } : i)),
+    }));
+    for (const u of fresh) get().assignUnit(incidentId, u.id, excludedRoadIds);
+    return count;
+  },
+  widenEvacuation: (incidentId) =>
+    set((s) => ({ incidents: s.incidents.map((i) => (i.id === incidentId && i.evacuation ? {
+      ...i, evacuation: { ...i.evacuation, radiusM: Math.min(MAX_EVACUATION_M, Math.round((i.evacuation.radiusM * 1.5) / 50) * 50), widened: true, issuedAt: new Date().toISOString() },
+    } : i)) })),
+  declareDisaster: (incidentId, excludedRoadIds) => {
+    set((s) => ({ incidents: s.incidents.map((i) => (i.id === incidentId ? { ...i, disaster: { declaredAt: new Date().toISOString() }, severity: "high" as const } : i)) }));
+    get().requestSupport(incidentId, "national", excludedRoadIds);
+  },
   assignUnit: (incidentId, unitId, excludedRoadIds) => {
     const { city, incidents, runs, frameIndex } = get();
     const inc = incidents.find((i) => i.id === incidentId)!;
@@ -316,7 +401,7 @@ export const useStore = create<State>((set, get) => ({
       // facilities closed because they were in this incident's area open again
       const facilityStates = Object.fromEntries(Object.entries(s.facilityStates).map(([fid, st]) => [fid,
         st.closedByIncident === id && st.status === "closed" ? { ...st, status: "open" as const, closedByIncident: undefined, version: st.version + 1 } : st]));
-      const city = s.baseCity && withFacilityStates(s.baseCity, facilityStates);
+      const city = s.baseCity && withFacilityStates(s.baseCity, facilityStates, s.aidUnits);
       if (s.activeIncidentId !== id) return { incidents, tasks, facilityStates, city };
       const next = incidents.find((i) => i.status !== "closed")?.id ?? null;
       const shown = s.selection?.kind === "incident" && s.selection.id === id;
@@ -329,7 +414,7 @@ export const useStore = create<State>((set, get) => ({
   resetDemo: () => {
     const fresh = seedData();
     const base = get().baseCity;
-    set({ ...fresh, city: base && withFacilityStates(base, fresh.facilityStates), runs: {}, activeIncidentId: fresh.incidents[0].id, selection: { kind: "incident", id: fresh.incidents[0].id }, frameIndex: 0, playing: false });
+    set({ ...fresh, city: base && withFacilityStates(base, fresh.facilityStates, fresh.aidUnits), runs: {}, activeIncidentId: fresh.incidents[0].id, selection: { kind: "incident", id: fresh.incidents[0].id }, frameIndex: 0, playing: false });
     const inc = fresh.incidents[0];
     void get().startRun(inc.id, inc.scenarioId!);
   },
@@ -370,17 +455,18 @@ export const useStore = create<State>((set, get) => ({
     const prev = get().facilityStates[id];
     const facilityStates = { ...get().facilityStates, [id]: { ...next, version: (prev?.version ?? 1) + 1 } };
     const base = get().baseCity;
-    set({ facilityStates, city: base && withFacilityStates(base, facilityStates) });
+    set({ facilityStates, city: base && withFacilityStates(base, facilityStates, get().aidUnits) });
     return null;
   },
 }));
 
 /** Apply operator facility states to the loaded city. Occupancy counts occupied + reserved,
  *  so the engines' "capacity - occupancy" is Madar's available capacity. */
-export function withFacilityStates(base: City, states: Record<string, FacilityState>): City {
-  if (!Object.keys(states).length) return base;
+export function withFacilityStates(base: City, states: Record<string, FacilityState>, aid: Unit[] = []): City {
+  if (!Object.keys(states).length && !aid.length) return base;
   return {
     ...base,
+    units: aid.length ? [...base.units, ...aid] : base.units,
     facilities: base.facilities.map((f) => {
       const st = states[f.id];
       return st ? { ...f, status: st.status, capacity: st.effectiveCapacity, occupancy: st.occupiedCount + st.reservedCount } : f;
@@ -406,22 +492,27 @@ let writing = false;
 useStore.subscribe((s, prev) => {
   if (s.reports === prev.reports && s.incidents === prev.incidents && s.tasks === prev.tasks &&
       s.closures === prev.closures && s.facilityStates === prev.facilityStates &&
-      s.verifications === prev.verifications) return;
+      s.verifications === prev.verifications && s.aidUnits === prev.aidUnits) return;
   if (writing) return;
+  if (s.incidents !== prev.incidents || s.tasks !== prev.tasks) {
+    const fixed = releaseClosedTasks(s);
+    // write the cleaned tasks instead; this listener runs again for them
+    if (fixed !== s) { useStore.setState({ tasks: fixed.tasks }); return; }
+  }
   const data: Persisted = {
     reports: s.reports, incidents: s.incidents, tasks: s.tasks, closures: s.closures, facilityStates: s.facilityStates,
-    verifications: s.verifications,
+    verifications: s.verifications, aidUnits: s.aidUnits,
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
 });
 window.addEventListener("storage", (e) => {
   if (e.key !== STORAGE_KEY || !e.newValue) return;
   writing = true;
-  const data = { closures: [], facilityStates: {}, verifications: [], ...JSON.parse(e.newValue) } as Persisted;
+  const data = releaseClosedTasks({ closures: [], facilityStates: {}, verifications: [], aidUnits: [], ...JSON.parse(e.newValue) } as Persisted);
   const base = useStore.getState().baseCity;
   // keep run ids that this tab already computed
   const runIds = new Map(useStore.getState().incidents.map((i) => [i.id, i.runId]));
-  useStore.setState({ ...data, city: base && withFacilityStates(base, data.facilityStates), incidents: data.incidents.map((i) => ({ ...i, runId: i.runId ?? runIds.get(i.id) ?? null })) });
+  useStore.setState({ ...data, city: base && withFacilityStates(base, data.facilityStates, data.aidUnits), incidents: data.incidents.map((i) => ({ ...i, runId: i.runId ?? runIds.get(i.id) ?? null })) });
   writing = false;
 });
 

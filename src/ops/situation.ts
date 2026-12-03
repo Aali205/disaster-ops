@@ -11,13 +11,19 @@
 // re-evaluation. A re-evaluation counts the units working on the incident: with enough of them,
 // the situation is brought under control.
 //
+// When the city's own units are not enough, the response escalates in stages:
+//   1. local:    evacuation order, the city's suitable units, re-evaluation
+//   2. regional: up to REGIONAL_SUPPORT units from outside the city, a wider evacuation
+//   3. national: a declared disaster, an alert to every citizen, national support for the rest
+// Small hazards end at stage 1; a large woodland fire usually at stage 2; the earthquake needs 3.
+//
 // This is a frontend addition with fixed, explainable thresholds for the training city; it is
 // not a model of response capacity and Madar's backend has no equivalent.
 
 import type { City, HazardType } from "../data/city";
 import { cellIndexAt } from "../data/city";
 import type { SimulationRun } from "../api/contracts";
-import { fmt } from "../ui/theme";
+import { SPECIALTY_FOR, fmt } from "../ui/theme";
 
 /** Real seconds between the end of the calculation and the situation report. */
 export const PROCESSING_SECONDS = 10;
@@ -33,9 +39,30 @@ export interface SituationMetrics {
   growing: boolean;
 }
 
-/** Units a hazard of this size needs (3 to 8; the city has 9 suitable units per hazard). */
+/** Units a hazard of this size needs: 3 to 14. The city has 9 suitable units per hazard type. */
 export function unitsNeeded(m: SituationMetrics): number {
-  return Math.min(8, 3 + Math.floor(m.areaM2 / 500_000) + Math.floor(m.people / 800));
+  return Math.min(14, 3 + Math.floor(m.areaM2 / 500_000) + Math.floor(m.people / 800));
+}
+
+/** Most units a regional support request brings in. */
+export const REGIONAL_SUPPORT = 4;
+/** Widest evacuation, metres. */
+export const MAX_EVACUATION_M = 3000;
+
+/** The city's own units suitable for this hazard type (support units from outside not counted). */
+export function localUnits(city: City, type: HazardType): number {
+  return city.units.filter((u) => SPECIALTY_FOR[type].includes(u.specialty) && !u.station.startsWith("aid")).length;
+}
+
+export type Support = "regional" | "national";
+
+export interface ReportOptions {
+  /** Re-evaluation: units working on the incident. */
+  units?: number;
+  /** 1 for the first report. */
+  round?: number;
+  /** Support already asked for. */
+  support?: Support;
 }
 
 /** Evacuation distance from the incident: the hazard's own reach plus a 300 m margin, 500 m at least. */
@@ -130,10 +157,11 @@ const LIMIT: Record<HazardType, { areaM2: number; people: number }> = {
 
 const km2 = (m2: number) => (m2 >= 100_000 ? `${fmt(Math.round(m2 / 10_000) / 100)} كم²` : `${fmt(Math.round(m2 / 1000) * 1000)} م²`);
 
-/** units: given on a re-evaluation, the units working on the incident. */
-export function situationReport(city: City, run: SimulationRun, units?: number): SituationReport {
+export function situationReport(city: City, run: SimulationRun, opt: ReportOptions = {}): SituationReport {
+  const { units, round = 1, support } = opt;
   const m = situationMetrics(city, run);
   const need = unitsNeeded(m);
+  const local = localUnits(city, run.hazardType);
   const lim = LIMIT[run.hazardType];
   const reasons: string[] = [];
   if (m.areaM2 > lim.areaM2) reasons.push(`المساحة المتأثرة ${km2(m.areaM2)} أكبر من قدرة الاستجابة المحلية (${km2(lim.areaM2)}).`);
@@ -148,21 +176,36 @@ export function situationReport(city: City, run: SimulationRun, units?: number):
       ? `مبانٍ بضرر متوسط أو كبير: ${fmt(m.buildings)}، يسكنها نحو ${fmt(m.people)} شخص.`
       : `المساحة المتأثرة: ${km2(m.areaM2)}، وفيها ${fmt(m.buildings)} مبنى ونحو ${fmt(m.people)} شخص.`,
     m.facilities.length ? `مرافق داخل منطقة الخطر: ${m.facilities.join("، ")}.` : "لا مشفى ولا ملجأ داخل منطقة الخطر.",
-    run.hazardType === "earthquake" ? "الهزة انتهت، والعمل الآن بحث وإنقاذ." : m.growing ? "الخطر ما زال يتوسع عند نهاية الحساب." : "الخطر توقف عن التوسع قبل نهاية الحساب.",
+    run.hazardType === "earthquake" ? "الهزة شملت كامل المدينة وانتهت، والعمل الآن بحث وإنقاذ في المباني المتضررة." : m.growing ? "الخطر ما زال يتوسع عند نهاية الحساب." : "الخطر توقف عن التوسع قبل نهاية الحساب.",
   ];
 
   if (units !== undefined) lines.push(`الوحدات العاملة على الحادثة: ${fmt(units)} من ${fmt(need)} مطلوبة.`);
 
   if (out) {
+    if (units !== undefined) {
+      reasons.push(`الوحدات العاملة ${fmt(units)} من ${fmt(need)} مطلوبة.`);
+      if (need > local && !support) reasons.push(`المطلوب ${fmt(need)} وحدة، ووحدات المدينة المناسبة لهذا النوع من الخطر ${fmt(local)} فقط.`);
+    }
+    const recommendation =
+      round === 1 ? `إصدار أمر إخلاء ضمن ${fmt(evacuationRadius(m))} م، وإرسال ${fmt(need)} وحدات على الأقل، ثم إعادة تقييم الوضع.`
+      : support === "national" ? "الدعم الوطني في الطريق. تابع إعادة التقييم حتى تصل الوحدات وينحسر الخطر."
+      : support === "regional" ? "الوحدات المحلية والدعم الإقليمي لا تكفي: أعلن حالة كارثة ليصل تنبيه عام إلى كل المواطنين ويُطلب دعم وطني، ثم أعد التقييم."
+      : need > local ? "وحدات المدينة لا تكفي: اطلب دعمًا من خارج المدينة، ووسّع منطقة الإخلاء، ثم أعد التقييم."
+      : "أرسل الوحدات الناقصة، ثم أعد التقييم.";
     return {
-      verdict: "out_of_control", title: "الوضع خارج نطاق السيطرة", lines, reasons, metrics: m, unitsNeeded: need,
-      recommendation: `إصدار أمر إخلاء ضمن ${fmt(evacuationRadius(m))} م، وإرسال ${fmt(need)} وحدات على الأقل، ثم إعادة تقييم الوضع.`,
+      verdict: "out_of_control", title: round > 1 ? "الوضع لا يزال خارج نطاق السيطرة" : "الوضع خارج نطاق السيطرة",
+      lines, reasons, metrics: m, unitsNeeded: need, recommendation,
     };
   }
+  const helped = enough && reasons.length > 0;
   return {
-    verdict: "contained", title: "الوضع تحت السيطرة", lines, metrics: m, unitsNeeded: need,
-    reasons: enough && reasons.length ? [] : reasons,
-    recommendation: enough && reasons.length
+    verdict: "contained",
+    title: helped && support === "national" ? "الوضع تحت السيطرة بعد وصول الدعم الوطني"
+      : helped && support === "regional" ? "الوضع تحت السيطرة بعد وصول الدعم الخارجي"
+      : "الوضع تحت السيطرة",
+    lines, metrics: m, unitsNeeded: need,
+    reasons: helped ? [] : reasons,
+    recommendation: helped
       ? "السيطرة تحققت بالوحدات المرسلة. تابع حتى انتهاء الخطر، ثم أغلق الحادثة."
       : "متابعة العمل بالوحدات المرسلة حتى انتهاء الخطر، ثم إغلاق الحادثة.",
   };

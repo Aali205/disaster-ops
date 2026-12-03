@@ -570,6 +570,13 @@ export function MapView({ city, mode, picked, onPick, guide, focus = "shelter" }
             ctx.beginPath(); ctx.arc(sx, sy, 8 + ph * 22, 0, Math.PI * 2);
             ctx.strokeStyle = col; ctx.globalAlpha = 1 - ph; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1;
           }
+          if (i.incidentType === "earthquake") {
+            // an earthquake covers the whole city: red dashed frame around it
+            const g = city.grid;
+            const [x0, y0] = toS(0, g.rows * g.cellSize), [x1, y1] = toS(g.cols * g.cellSize, 0);
+            ctx.setLineDash([8, 6]); ctx.strokeStyle = "#B3261E"; ctx.lineWidth = 3;
+            ctx.strokeRect(x0 + 2, y0 + 2, x1 - x0 - 4, y1 - y0 - 4); ctx.setLineDash([]);
+          }
           if (i.evacuation) {
             // evacuation zone: red dashed circle at its real size
             const r = i.evacuation.radiusM * cam.current.scale;
@@ -579,7 +586,11 @@ export function MapView({ city, mode, picked, onPick, guide, focus = "shelter" }
           }
           ctx.beginPath(); ctx.moveTo(sx, sy - 9); ctx.lineTo(sx + 9, sy); ctx.lineTo(sx, sy + 9); ctx.lineTo(sx - 9, sy); ctx.closePath();
           ctx.fillStyle = col; ctx.strokeStyle = active ? C.ink : "#fff"; ctx.lineWidth = active ? 2 : 1.5; ctx.fill(); ctx.stroke();
-          if (i.situation?.settled && i.situation.verdict === "out_of_control") {
+          if (i.disaster) {
+            // declared disaster: double red ring around the marker
+            for (const r of [14, 19]) { ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.strokeStyle = "#B3261E"; ctx.lineWidth = 2.5; ctx.stroke(); }
+          }
+          if (i.disaster || (i.situation?.settled && i.situation.verdict === "out_of_control")) {
             // out of control: red "!" badge
             ctx.beginPath(); ctx.arc(sx + 10, sy - 10, 6.5, 0, Math.PI * 2); ctx.fillStyle = "#B3261E"; ctx.fill();
             ctx.lineWidth = 1.5; ctx.strokeStyle = "#fff"; ctx.stroke();

@@ -10,6 +10,7 @@ import { MapView } from "../map/MapView";
 import { HAZARD, ago, fmt } from "../ui/theme";
 import { HazardIcon } from "../ui/icons";
 import { EscapeGuide } from "./EscapeGuide";
+import { QUAKE_ALERT } from "../ops/seismic";
 import { useSession } from "../auth/session";
 import { UserMenu } from "../auth/SignIn";
 
@@ -66,21 +67,48 @@ function Track({ r, city }: { r: Report; city: City }) {
   );
 }
 
+/** An accepted earthquake: every user of the app gets this, wherever they are. */
+function QuakeAlert() {
+  const inc = useStore((s) => s.incidents.find((i) => i.status !== "closed" && i.broadcast));
+  if (!inc) return null;
+  return (
+    <section className="evac evac--quake" role="alert">
+      <strong>{QUAKE_ALERT.title}</strong>
+      <ul>{QUAKE_ALERT.lines.map((l) => <li key={l}>{l}</li>)}</ul>
+      <p className="evac__when">من غرفة العمليات {ago(inc.broadcast!.issuedAt)}</p>
+    </section>
+  );
+}
+
+/** A declared disaster: every citizen sees this, whatever they reported. */
+function DisasterAlert() {
+  const incidents = useStore((s) => s.incidents);
+  const inc = incidents.find((i) => i.status !== "closed" && i.disaster);
+  if (!inc) return null;
+  return (
+    <section className="evac evac--disaster" role="alert">
+      <strong>حالة كارثة معلنة في المدينة</strong>
+      <p>{HAZARD[inc.incidentType].label} خارج نطاق السيطرة: {inc.title}.</p>
+      <p>ابتعد عن منطقة الحادثة، والتزم بأوامر الإخلاء، ولا تستخدم الطرق المؤدية إليها إلا للخروج. وحدات دعم وطني في الطريق.</p>
+    </section>
+  );
+}
+
 /** The operations room ordered an evacuation and one of this citizen's reports lies inside it. */
 function EvacuationAlert({ city, reports }: { city: City; reports: Report[] }) {
   const incidents = useStore((s) => s.incidents);
   const [open, setOpen] = useState(false);
-  let hit: { r: Report; label: string; radius: number } | null = null;
+  let hit: { r: Report; label: string; radius: number; widened?: boolean } | null = null;
   for (const inc of incidents) {
     if (inc.status === "closed" || !inc.evacuation) continue;
     const r = reports.find((x) => x.status !== "rejected" &&
       Math.hypot(x.location[0] - inc.location[0], x.location[1] - inc.location[1]) <= inc.evacuation!.radiusM);
-    if (r) { hit = { r, label: HAZARD[inc.incidentType].label, radius: inc.evacuation.radiusM }; break; }
+    if (r) { hit = { r, label: HAZARD[inc.incidentType].label, radius: inc.evacuation.radiusM, widened: inc.evacuation.widened }; break; }
   }
   if (!hit) return null;
   return (
     <section className="evac" role="alert">
-      <strong>أمر إخلاء فوري</strong>
+      <strong>{hit.widened ? "أمر إخلاء فوري: وُسّعت منطقة الإخلاء" : "أمر إخلاء فوري"}</strong>
       <p>غرفة العمليات أصدرت أمر إخلاء بسبب {hit.label} خارج نطاق السيطرة. موقع بلاغك (<bdi>{hit.r.trackingCode}</bdi>) داخل مسافة {fmt(hit.radius)} م من الحادثة.</p>
       <p>غادر المنطقة الآن مشيًا بعيدًا عن الخطر، واتجه إلى أقرب ملجأ.</p>
       <button type="button" className="btn btn--small" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -131,6 +159,8 @@ export function CitizenApp({ city }: { city: City }) {
           </nav>
         </header>
 
+        <QuakeAlert />
+        <DisasterAlert />
         <EvacuationAlert city={city} reports={my} />
 
         {view === "new" && sent && (

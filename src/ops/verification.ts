@@ -38,8 +38,13 @@ export function methodFor(type: Report["incidentType"]): "drone" | "ground" {
   return type === "fire" || type === "flood" ? "drone" : "ground";
 }
 
+/** Who is out: the team's drone, or the team itself. */
+export function verifierName(v: Pick<Verification, "teamName" | "method">): string {
+  return v.method === "drone" ? `درون ${v.teamName}` : v.teamName;
+}
+
 export const METHOD = {
-  drone: { label: "طائرة مسيّرة", going: "الطائرة المسيّرة في الجو", there: "الطائرة المسيّرة فوق الموقع تصوّر المكان" },
+  drone: { label: "درون", going: "الدرون في الجو باتجاه الموقع، والفريق باقٍ في المركز", there: "الدرون فوق الموقع يصوّر المكان" },
   ground: { label: "فريق ميداني", going: "في الطريق إلى الموقع", there: "في الموقع يعاين المكان" },
 } as const;
 
@@ -197,7 +202,7 @@ export function fieldReport(city: City, r: Report, v: Verification): FieldReport
   const mins = fmt(Math.max(1, Math.round(v.route.estimatedSeconds / 60)));
   const lines = [
     v.method === "drone"
-      ? `وصلت الطائرة المسيّرة لـ${v.teamName} فوق الموقع${where ? ` في ${where}` : ""} بعد نحو ${mins} دقيقة، وصوّرت المكان من الجو${r.incidentType === "fire" ? " بكاميرا حرارية" : ""}.`
+      ? `وصل ${verifierName(v)} فوق الموقع${where ? ` في ${where}` : ""} بعد نحو ${mins} دقيقة، وصوّر المكان من الجو${r.incidentType === "fire" ? " بكاميرا حرارية" : ""}. الفريق لم يغادر المركز.`
       : `وصل ${v.teamName} إلى الموقع${where ? ` في ${where}` : ""} بعد نحو ${mins} دقيقة.`,
     t.seen[r.incidentType](n),
   ];
@@ -208,7 +213,7 @@ export function fieldReport(city: City, r: Report, v: Verification): FieldReport
       lines.push(`في منطقة البلاغ ${near.map(({ f, d }) => `${f.name} (${fmt(Math.round(d / 10) * 10)} م)`).join("، ")}: ${near.length > 1 ? "تُغلق" : "يُغلق"} عند قبول البلاغ ولا ${near.length > 1 ? "تُقترح" : "يُقترح"} للإيواء أو العلاج.`);
     }
   } else if (v.method === "drone") {
-    lines.push("مسحت الطائرة محيط الموقع ضمن ٣٠٠ م، ولم تظهر في الصور أي علامة لما ورد في البلاغ.");
+    lines.push("مسح الدرون محيط الموقع ضمن ٣٠٠ م، ولم تظهر في الصور أي علامة لما ورد في البلاغ.");
   } else {
     lines.push("سأل الفريق سكانًا في المكان، ولم يؤكد أحد ما ورد في البلاغ.");
   }

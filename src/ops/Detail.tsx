@@ -7,8 +7,10 @@ import type { Closure, FacilityAssessment, FacilityState, Incident, Report, Task
 import { useStore, activeRun, busyTeams, closuresIn, elapsedNow, facilityStateOf, isActiveTask, taskProgress } from "../store/store";
 import { activeIncident, closedRoadIds, scenarioOf, useAssessment } from "../store/derived";
 import { useSession } from "../auth/session";
-import { DEMO_SPEEDUP, METHOD, fieldReport, methodFor, phaseOf, teamTrip, useNow, verifyTeams } from "./verification";
-import { PROCESSING_SECONDS, situationReport } from "./situation";
+import { DEMO_SPEEDUP, METHOD, fieldReport, methodFor, phaseOf, teamTrip, useNow, verifierName, verifyTeams } from "./verification";
+import { SeismicDecision } from "./QuakeDecision";
+import { QUAKE_ALERT } from "./seismic";
+import { MAX_EVACUATION_M, PROCESSING_SECONDS, REGIONAL_SUPPORT, localUnits, situationReport } from "./situation";
 import { requestRoute } from "../api/client";
 import { MOCK_MODEL_VERSION } from "../api/mock/engines";
 import {
@@ -50,10 +52,9 @@ function IncidentPanel({ city, inc }: { city: City; inc: Incident }) {
   };
   const next = nextAction[inc.status];
   const working = myTasks.filter(isActiveTask).length;
-  const close = () => {
-    const units = working ? ` ستعود ${fmt(working)} وحدة مسندة متاحة لحوادث أخرى.` : "";
-    if (confirm(`إغلاق الحادثة ${inc.incidentNumber}؟${units}`)) setIncidentStatus(inc.id, "closed");
-  };
+  // asked on the page, not with window.confirm: some browsers block that dialog silently
+  const [askClose, setAskClose] = useState(false);
+  const close = () => { setIncidentStatus(inc.id, "closed"); setAskClose(false); };
 
   return (
     <>
@@ -76,10 +77,25 @@ function IncidentPanel({ city, inc }: { city: City; inc: Incident }) {
       {inc.status !== "closed" && (
         <div className="row-actions">
           {next && next.to !== "closed" && <button type="button" className="btn" onClick={() => setIncidentStatus(inc.id, next.to)}>{next.label}</button>}
-          <button type="button" className={`btn ${inc.status === "contained" ? "btn--primary" : "btn--danger"}`} onClick={close}>إغلاق الحادثة</button>
+          {!askClose && <button type="button" className={`btn ${inc.status === "contained" ? "btn--primary" : "btn--danger"}`} onClick={() => setAskClose(true)}>إغلاق الحادثة</button>}
+        </div>
+      )}
+      {inc.status !== "closed" && askClose && (
+        <div className="ask" role="alertdialog" aria-labelledby={`ask-${inc.id}`}>
+          <p id={`ask-${inc.id}`}>إغلاق الحادثة {inc.incidentNumber}؟{working ? ` ستعود ${fmt(working)} وحدة مسندة متاحة لحوادث أخرى.` : ""}{inc.evacuation ? " ويُلغى أمر الإخلاء." : ""}</p>
+          <div className="row-actions">
+            <button type="button" className="btn btn--danger" onClick={close} autoFocus>تأكيد الإغلاق</button>
+            <button type="button" className="btn btn--ghost" onClick={() => setAskClose(false)}>تراجع</button>
+          </div>
         </div>
       )}
       {inc.status === "closed" && <p className="hint">الحادثة مغلقة، وأُعيدت وحداتها متاحة.</p>}
+      {inc.broadcast && inc.status !== "closed" && (
+        <div className="broadcast" role="status">
+          <p><strong>أُرسل «{QUAKE_ALERT.title}» لكل مستخدمي تطبيق المواطن</strong> {ago(inc.broadcast.issuedAt)}.</p>
+          <p className="hint">الزلزال يشمل كامل المدينة؛ يبقى التنبيه ظاهرًا عند الجميع حتى إغلاق الحادثة.</p>
+        </div>
+      )}
 
       {!isActive && (
         <div className="row-actions">
@@ -141,7 +157,7 @@ function SituationSection({ city, inc }: { city: City; inc: Incident }) {
       </Section>
     );
   }
-  const rep = situationReport(city, run, sit.units);
+  const rep = situationReport(city, run, { units: sit.units, round: sit.round, support: sit.support });
   const ok = rep.verdict === "contained";
   return (
     <Section title="تقرير الوضع">
@@ -165,37 +181,91 @@ function SituationSection({ city, inc }: { city: City; inc: Incident }) {
   );
 }
 
-/** What the room can do about an out-of-control incident, in the order it would do it. */
+/**
+ * What the room can do about an out-of-control incident, stage by stage. Each stage opens when
+ * a re-evaluation after the previous one still finds the situation out of control.
+ */
 function OutOfControlActions({ inc, need }: { inc: Incident; need: number }) {
   const working = useStore((s) => s.tasks.filter((t) => t.incidentId === inc.id && isActiveTask(t)).length);
+  const city = useStore((s) => s.city)!;
   const a = useAssessment();
-  const { orderEvacuation, dispatchSuggested, assessSituation } = useStore.getState();
+  const { orderEvacuation, widenEvacuation, dispatchSuggested, assessSituation, requestSupport, declareDisaster } = useStore.getState();
   const [note, setNote] = useState("");
+  const excluded = a?.excludedRoadIds ?? [];
+  const sit = inc.situation!;
+  const local = localUnits(city, inc.incidentType);
+  const missing = Math.max(0, need - working);
   const send = () => {
-    const n = dispatchSuggested(inc.id, need, a?.excludedRoadIds ?? []);
-    setNote(n ? `أُرسلت ${fmt(n)} وحدة.` : "لا توجد وحدات مناسبة متاحة يمكنها الوصول الآن.");
+    const n = dispatchSuggested(inc.id, need, excluded);
+    setNote(n ? `أُرسلت ${fmt(n)} وحدة.` : "لا توجد وحدات مناسبة متاحة في المدينة يمكنها الوصول الآن.");
   };
+  // stage 2 opens after a re-evaluation without outside support; stage 3 after one with regional support
+  const stage2 = sit.round > 1 || !!inc.support;
+  const stage3 = (sit.round > 1 && sit.support === "regional") || !!inc.disaster;
   return (
     <div className="ooc">
       <p className="hint">الحادثة صُعّدت إلى خطورة عالية وباقية «قيد المعالجة».</p>
+
+      <h4 className="ooc__stage">المرحلة ١: استجابة المدينة</h4>
       <ol className="ooc__steps">
-        <li>
+        {inc.broadcast ? (
+          <li><p><strong>تنبيه الزلزال وصل لكل المستخدمين</strong>: الخروج من البيوت بعد توقف الاهتزاز والوقوف في مكان مكشوف بعيدًا عن المباني.</p></li>
+        ) : <li>
           {inc.evacuation
-            ? <p><strong>صدر أمر الإخلاء</strong> ضمن {fmt(inc.evacuation.radiusM)} م من الحادثة {ago(inc.evacuation.issuedAt)}. يظهر تنبيه للمواطنين القريبين في تطبيق المواطن.</p>
+            ? <p><strong>{inc.evacuation.widened ? "وُسّع أمر الإخلاء" : "صدر أمر الإخلاء"}</strong> ضمن {fmt(inc.evacuation.radiusM)} م من الحادثة {ago(inc.evacuation.issuedAt)}. يظهر تنبيه للمواطنين داخل هذه المسافة.</p>
             : <><p>أمر إخلاء للمواطنين القريبين من الحادثة.</p><button type="button" className="btn btn--danger btn--small" onClick={() => orderEvacuation(inc.id)}>إصدار أمر إخلاء</button></>}
-        </li>
+        </li>}
         <li>
-          <p>الوحدات العاملة: {fmt(working)} من {fmt(need)} مطلوبة.</p>
-          {working < need
-            ? <button type="button" className="btn btn--primary btn--small" onClick={send}>إرسال الوحدات المقترحة ({fmt(need - working)})</button>
+          <p>الوحدات العاملة: {fmt(working)} من {fmt(need)} مطلوبة · وحدات المدينة المناسبة {fmt(local)}.</p>
+          {missing > 0
+            ? <button type="button" className="btn btn--primary btn--small" onClick={send}>إرسال الوحدات المقترحة ({fmt(missing)})</button>
             : <p className="hint">عدد الوحدات كافٍ.</p>}
           {note && <p className="hint" role="status">{note}</p>}
         </li>
-        <li>
-          <p>بعد إرسال الوحدات، اطلب تقييمًا جديدًا يحسب الوحدات العاملة.</p>
-          <button type="button" className="btn btn--small" onClick={() => assessSituation(inc.id, true)}>إعادة تقييم الوضع</button>
-        </li>
       </ol>
+
+      {stage2 && (
+        <>
+          <h4 className="ooc__stage">المرحلة ٢: دعم من خارج المدينة</h4>
+          <ol className="ooc__steps">
+            <li>
+              {inc.support
+                ? <p><strong>وصل طلب الدعم:</strong> {fmt(inc.support.units)} وحدة من خارج المدينة تدخل من أقرب مدخل وتتجه إلى الحادثة.</p>
+                : <><p>{need > local ? `وحدات المدينة لا تكفي (المطلوب ${fmt(need)}، المتاح في المدينة ${fmt(local)}).` : "الوحدات العاملة لا تكفي بعد."}</p>
+                    <button type="button" className="btn btn--primary btn--small" disabled={missing === 0} onClick={() => requestSupport(inc.id, "regional", excluded)}>
+                      طلب دعم من خارج المدينة ({fmt(Math.min(REGIONAL_SUPPORT, missing))} وحدات)
+                    </button></>}
+            </li>
+            {inc.evacuation && (
+              <li>
+                {inc.evacuation.widened
+                  ? <p>منطقة الإخلاء موسّعة إلى {fmt(inc.evacuation.radiusM)} م.</p>
+                  : <><p>توسيع منطقة الإخلاء مرة ونصف، ويصل التنبيه إلى مواطنين جدد.</p>
+                      <button type="button" className="btn btn--danger btn--small" disabled={inc.evacuation.radiusM >= MAX_EVACUATION_M} onClick={() => widenEvacuation(inc.id)}>توسيع الإخلاء</button></>}
+              </li>
+            )}
+          </ol>
+        </>
+      )}
+
+      {stage3 && (
+        <>
+          <h4 className="ooc__stage">المرحلة ٣: حالة كارثة</h4>
+          <ol className="ooc__steps">
+            <li>
+              {inc.disaster
+                ? <p><strong>أُعلنت حالة كارثة</strong> {ago(inc.disaster.declaredAt)}. وصل تنبيه عام إلى كل مستخدمي تطبيق المواطن، وطُلب دعم وطني للوحدات الناقصة.</p>
+                : <><p>حتى مع الدعم الإقليمي لم تتحقق السيطرة. إعلان حالة كارثة يرسل تنبيهًا عامًا لكل المواطنين في المدينة ويطلب دعمًا وطنيًا ({fmt(missing)} وحدة).</p>
+                    <button type="button" className="btn btn--danger btn--small" onClick={() => declareDisaster(inc.id, excluded)}>إعلان حالة كارثة</button></>}
+            </li>
+          </ol>
+        </>
+      )}
+
+      <div className="ooc__again">
+        <p className="hint">بعد كل خطوة، أعد التقييم ليحسب الوحدات العاملة.</p>
+        <button type="button" className="btn btn--small" onClick={() => assessSituation(inc.id, true)}>إعادة تقييم الوضع</button>
+      </div>
     </div>
   );
 }
@@ -381,7 +451,7 @@ function VerificationSection({ city, r }: { city: City; r: Report }) {
     return (
       <Section title="التحقق الميداني">
         <p className="hint">{method === "drone"
-          ? "بلاغ حريق أو فيضان: يرسل فريق التحقق طائرة مسيّرة تطير مباشرة إلى الموقع وتصوّره، فيصل التقرير أسرع. القرار يبقى لغرفة العمليات."
+          ? "بلاغ حريق أو فيضان: يرسل فريق التحقق درونًا بدل الذهاب بنفسه. الدرون يطير مباشرة إلى الموقع ويصوّره، فيصل التقرير أسرع. القرار يبقى لغرفة العمليات."
           : r.incidentType === "chemical"
             ? "بلاغ تسرب كيميائي: يجب أن يذهب الفريق ميدانيًا ليقيس ويتأكد، ولا تكفي الصور. القرار يبقى لغرفة العمليات."
             : "أرسل فريق تحقق إلى موقع البلاغ. يعاين الفريق المكان ويرسل تقريرًا مختصرًا، والقرار يبقى لغرفة العمليات."}</p>
@@ -389,14 +459,14 @@ function VerificationSection({ city, r }: { city: City; r: Report }) {
         <ul className="units">
           {free.slice(0, 3).map(({ t, route }, i) => (
             <li key={t.id}>
-              <span className="unit-badge" style={{ ["--c" as string]: "#125D66" }}>{method === "drone" ? "مسيّرة" : "ميداني"}</span>
-              <span className="units__name">{t.name}<small className="hint"> · {t.station}</small></span>
+              <span className="unit-badge" style={{ ["--c" as string]: "#125D66" }}>{method === "drone" ? "درون" : "ميداني"}</span>
+              <span className="units__name">{method === "drone" ? `درون ${t.name}` : t.name}<small className="hint"> · {t.station}</small></span>
               {route.status === "reachable"
                 ? <span className="units__eta">{km(route.lengthMeters)} · {minutes(route.estimatedSeconds)}</span>
                 : <span className="units__eta units__eta--bad" title={route.reason}>تعذّر الوصول</span>}
               <button type="button" className={`btn btn--small ${i === 0 ? "btn--primary" : ""}`} disabled={route.status !== "reachable"}
                 onClick={() => dispatchVerification(r.id, t.id, closedNow ? closedNow.split(",") : [], user?.name)}>
-                {i === 0 ? (method === "drone" ? "إرسال المسيّرة الأقرب" : "إرسال الأقرب") : "إرسال"}
+                {i === 0 ? (method === "drone" ? "إرسال الدرون الأقرب" : "إرسال الأقرب") : "إرسال"}
               </button>
             </li>
           ))}
@@ -409,7 +479,7 @@ function VerificationSection({ city, r }: { city: City; r: Report }) {
   if (ph.phase === "en_route" || ph.phase === "on_site") {
     return (
       <Section title="التحقق الميداني" aside={<button type="button" className="link" onClick={() => cancelVerification(v.id)}>إلغاء</button>}>
-        <p><strong>{v.teamName}</strong> · {METHOD[v.method ?? "ground"].label}: {ph.phase === "en_route" ? METHOD[v.method ?? "ground"].going : METHOD[v.method ?? "ground"].there}</p>
+        <p><strong>{verifierName(v)}</strong>: {ph.phase === "en_route" ? METHOD[v.method ?? "ground"].going : METHOD[v.method ?? "ground"].there}</p>
         <div className="cap"><div className="cap__bar"><span style={{ inlineSize: `${ph.phase === "en_route" ? ph.fraction * 100 : 100}%` }} /></div></div>
         <p className="hint">
           {ph.phase === "en_route"
@@ -430,7 +500,7 @@ function VerificationSection({ city, r }: { city: City; r: Report }) {
         <p className="field-report__verdict">
           <span className="chip" style={{ ["--c" as string]: ok ? "#B3261E" : "#56656C" }}>{ok ? "مؤكد ميدانيًا" : "لم يُرصد شيء"}</span>
           <strong>{fr.title}</strong>
-          <span className="hint">{v.teamName}</span>
+          <span className="hint">{verifierName(v)}</span>
         </p>
         <ul>{fr.lines.map((l) => <li key={l}>{l}</li>)}</ul>
         <p className="field-report__rec"><strong>توصية الفريق:</strong> {fr.recommendation}</p>
@@ -469,7 +539,9 @@ function ReportPanel({ city, r }: { city: City; r: Report }) {
       </header>
       <blockquote className="quote">{r.description || "بلا ملاحظات."}</blockquote>
       <p className="hint">الموقع المحلي {fmt(r.location[0])}، {fmt(r.location[1])} م. البلاغ يحدد موضع الملاحظة فقط، ولا يُستخدم كمصدر لمعاملات النموذج.</p>
-      <VerificationSection city={city} r={r} />
+      {r.incidentType === "earthquake"
+        ? open && <Section title="مقياس الاهتزاز"><SeismicDecision r={r} /></Section>
+        : <VerificationSection city={city} r={r} />}
 
       {open && (
         <Section title="قرار يدوي">
@@ -722,7 +794,7 @@ function UnitPanel({ city, id }: { city: City; id: string }) {
         <div>
           <p className="detail__kicker">وحدة {SPECIALTY[u.specialty].label}</p>
           <h2>{u.name}</h2>
-          <p className="detail__meta">{fmt(u.crew)} أفراد · المركز: {station?.name}</p>
+          <p className="detail__meta">{fmt(u.crew)} أفراد · {station ? `المركز: ${station.name}` : u.station === "aid-national" ? "دعم وطني من خارج المدينة" : "دعم إقليمي من خارج المدينة"}</p>
         </div>
       </header>
       <Section title="الحالة">

@@ -22,6 +22,8 @@ export interface Report {
   rejectReason?: string;
   /** Account that sent the report (Madar: the report owner). Seed reports have none. */
   ownerId?: string;
+  /** UI, earthquake reports: the operations room's seismometer reading when the report came in. */
+  seismic?: { intensity: number; pga: number; strong: boolean; at: string };
 }
 
 /** A verification team sent to a report (UI addition; not in Madar's backend). */
@@ -59,9 +61,17 @@ export interface Incident {
     round: number;
     /** Units working on the incident when a re-evaluation was asked for. */
     units?: number;
+    /** Support already asked for when this report was made. */
+    support?: "regional" | "national";
   };
   /** UI: evacuation order for citizens within this distance of the incident. */
-  evacuation?: { issuedAt: string; radiusM: number };
+  evacuation?: { issuedAt: string; radiusM: number; widened?: boolean };
+  /** UI: units asked for from outside the city (regional, then national with a declared disaster). */
+  support?: { level: "regional" | "national"; requestedAt: string; units: number };
+  /** UI, earthquake: the alert sent to every user of the citizen app when the report was accepted. */
+  broadcast?: { issuedAt: string };
+  /** UI: declared disaster; every citizen gets an alert. */
+  disaster?: { declaredAt: string };
 }
 
 export type TaskStatus =

@@ -452,3 +452,30 @@ select, input:not([type]), input[type="text"], textarea {
 .evac .btn { justify-self: start; background: #fff; color: #B3261E; border-color: #fff; }
 .evac__guide { background: #fff; color: var(--ink); border-radius: var(--r-sm); padding: 8px; }
 .card__status.is-alarm { color: #B3261E; font-weight: 600; }
+/* inline confirmation instead of window.confirm */
+.ask { border: 1px solid var(--rule); border-inline-start: 4px solid #B3261E; border-radius: var(--r-sm); background: #fff; padding: 10px 12px; margin: 8px 0; }
+.ask p { margin: 0 0 8px; }
+.ask--inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 4px 8px; font-size: var(--t-sm); }
+.topbar__ver { opacity: .7; font-size: 11px; white-space: nowrap; }
+.ooc__stage { margin: 6px 0 0; font-size: var(--t-sm); color: #B3261E; }
+.ooc__again { display: grid; gap: 4px; justify-items: start; border-top: 1px dashed var(--rule); padding-top: 8px; }
+.ooc__again p { margin: 0; }
+.evac--disaster { background: #7A1712; }
+/* earthquake: decision window and seismometer */
+.modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(16, 24, 28, .45); padding: 16px; }
+.modal__box { background: #fff; border-radius: var(--r-sm); box-shadow: 0 18px 50px rgba(0,0,0,.25); inline-size: min(560px, 100%); max-block-size: calc(100vh - 32px); overflow: auto; padding: 16px 18px; border-block-start: 5px solid #B3261E; }
+.modal__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.modal__head h2 { margin: 0; font-size: 1.15rem; }
+.seismo { display: grid; gap: 8px; }
+.seismo__trace { inline-size: 100%; block-size: 72px; background: #10181C; border-radius: 4px; }
+.seismo__trace line { stroke: #2C3B41; stroke-width: 1; }
+.seismo__trace polyline { fill: none; stroke: #7FD1C7; stroke-width: 1.2; }
+.seismo__rec { margin: 0; padding: 8px 10px; border-radius: 4px; background: var(--panel-2); font-size: var(--t-sm); }
+.seismo__rec.is-strong { background: #FBE9E7; color: #7A1712; font-weight: 600; }
+.seismo__alert { font-size: var(--t-sm); }
+.seismo__alert ul { margin: 4px 0 0; padding-inline-start: 18px; }
+.broadcast { border-inline-start: 4px solid #B3261E; background: #FBE9E7; padding: 8px 12px; border-radius: 4px; margin: 8px 0; }
+.broadcast p { margin: 0; }
+.evac--quake { background: #8C1D18; }
+.evac ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; }
+.evac__when { opacity: .85; font-size: var(--t-sm); }

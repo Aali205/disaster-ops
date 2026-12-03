@@ -7,4 +7,6 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   base: process.env.PAGES_BASE || '/',
   plugins: [react()],
+  // shown in the top bar, so a stale cached page is easy to spot
+  define: { __BUILD_ID__: JSON.stringify(process.env.GITHUB_SHA?.slice(0, 7) ?? 'محلي') },
 })

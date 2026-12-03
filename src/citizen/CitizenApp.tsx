@@ -10,8 +10,9 @@ import { MapView } from "../map/MapView";
 import { HAZARD, ago, fmt } from "../ui/theme";
 import { HazardIcon } from "../ui/icons";
 import { EscapeGuide } from "./EscapeGuide";
+import { useSession } from "../auth/session";
+import { UserMenu } from "../auth/SignIn";
 
-const MINE_KEY = "disaster-ops/my-reports";
 type Kind = HazardType | "other";
 const KINDS: Array<{ k: Kind; label: string; hint: string }> = [
   { k: "fire", label: "حريق", hint: "نار أو دخان" },
@@ -20,16 +21,6 @@ const KINDS: Array<{ k: Kind; label: string; hint: string }> = [
   { k: "chemical", label: "رائحة أو مادة غريبة", hint: "تدريب على المتتبع الافتراضي" },
   { k: "other", label: "حالة أخرى", hint: "صفها في الملاحظات" },
 ];
-
-function useMine(): [string[], (id: string) => void] {
-  const [ids, setIds] = useState<string[]>(() => JSON.parse(localStorage.getItem(MINE_KEY) || "[]"));
-  const add = (id: string) => {
-    const next = [id, ...ids];
-    setIds(next);
-    localStorage.setItem(MINE_KEY, JSON.stringify(next));
-  };
-  return [ids, add];
-}
 
 function citizenSteps(r: Report) {
   const s = useStore.getState();
@@ -78,7 +69,7 @@ function Track({ r, city }: { r: Report; city: City }) {
 export function CitizenApp({ city }: { city: City }) {
   const reports = useStore((s) => s.reports);
   const submitReport = useStore((s) => s.submitReport);
-  const [mine, addMine] = useMine();
+  const user = useSession((s) => s.user)!;
   const [view, setView] = useState<"new" | "mine">("new");
   const [kind, setKind] = useState<Kind | null>(null);
   const [where, setWhere] = useState<XY | null>(null);
@@ -93,19 +84,21 @@ export function CitizenApp({ city }: { city: City }) {
     if (!kind) { setError("اختر نوع الحالة أولًا."); return; }
     if (!where) { setError("حدد موقع الحالة على الخريطة."); return; }
     setError("");
-    const r = submitReport({ incidentType: kind, location: where, description: notes.trim(), estimatedInjured: injured });
-    addMine(r.id);
+    const r = submitReport({ incidentType: kind, location: where, description: notes.trim(), estimatedInjured: injured, ownerId: user.id });
     setSent(r);
     setKind(null); setWhere(null); setNotes(""); setInjured(0);
   };
 
-  const my = mine.map((id) => reports.find((r) => r.id === id)).filter(Boolean) as Report[];
+  const my = reports.filter((r) => r.ownerId === user.id);
 
   return (
     <div className="citizen">
       <div className="phone">
         <header className="citizen__top">
-          <h1>الإبلاغ عن حالة طارئة</h1>
+          <div className="citizen__head">
+            <h1>الإبلاغ عن حالة طارئة</h1>
+            <UserMenu />
+          </div>
           <p className="citizen__synthetic">محاكاة أكاديمية — بيانات افتراضية. هذه المنصة لا تستقبل بلاغات طوارئ حقيقية.</p>
           <nav className="tabs" aria-label="أقسام التطبيق">
             <button type="button" aria-pressed={view === "new"} onClick={() => setView("new")}>بلاغ جديد</button>
@@ -172,7 +165,7 @@ export function CitizenApp({ city }: { city: City }) {
 
         {view === "mine" && (
           <section className="mine">
-            {my.length === 0 && <p className="hint">لم ترسل أي بلاغ من هذا الجهاز بعد.</p>}
+            {my.length === 0 && <p className="hint">لم ترسل أي بلاغ من هذا الحساب بعد.</p>}
             {my.map((r) => <Track key={r.id} r={r} city={city} />)}
           </section>
         )}

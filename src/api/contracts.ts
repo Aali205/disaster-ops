@@ -20,6 +20,8 @@ export interface Report {
   receivedAt: string; // wall clock ISO
   incidentId: string | null;
   rejectReason?: string;
+  /** Account that sent the report (Madar: the report owner). Seed reports have none. */
+  ownerId?: string;
 }
 
 export type IncidentStatus = "new" | "confirmed" | "assigned" | "in_progress" | "contained" | "closed";

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { City } from "../data/city";
 import { useStore, activeRun, elapsedNow } from "../store/store";
 import { activeIncident } from "../store/derived";
@@ -7,6 +8,7 @@ import { Detail } from "./Detail";
 import { C, CLASS, DAMAGE, HAZARD, REPORT_STATUS, ago, clock, fmt } from "../ui/theme";
 import { HazardIcon } from "../ui/icons";
 import { API_MODE } from "../api/client";
+import { UserMenu } from "../auth/SignIn";
 import type { Layers } from "../store/store";
 
 function TopBar({ city }: { city: City }) {
@@ -32,6 +34,7 @@ function TopBar({ city }: { city: City }) {
           {API_MODE === "mock" ? "بيانات محلية، غير متصل بالخادم" : "متصل بالخادم"}
         </span>
         <a className="btn btn--ghost" href="#/citizen" target="_blank" rel="noreferrer">فتح تطبيق المواطن</a>
+        <UserMenu />
         <button type="button" className="btn btn--ghost" onClick={() => { if (confirm("إعادة التجربة إلى بلاغاتها الأولى؟ ستُحذف البلاغات والمهام المحلية في هذا المتصفح.")) resetDemo(); }}>إعادة التجربة</button>
       </div>
     </header>
@@ -179,6 +182,7 @@ function Legend() {
 }
 
 export function OpsRoom({ city }: { city: City }) {
+  useEffect(() => { document.title = "غرفة العمليات — مدينة التدريب الافتراضية"; }, []);
   return (
     <div className="ops">
       <TopBar city={city} />

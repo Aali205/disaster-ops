@@ -371,3 +371,40 @@ select, input:not([type]), input[type="text"], textarea {
 .guide__basis { display: grid; gap: 4px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--panel-2); font-size: var(--t-xs); color: var(--ink-2); }
 .guide__basis-title { font-family: var(--kufi); font-weight: 700; color: var(--review); }
 .guide__basis.is-model .guide__basis-title { color: var(--teal); }
+
+/* ---------- sign-in ---------- */
+.signin { min-height: 100%; display: grid; place-items: center; padding: 32px 16px; background: var(--paper); }
+.signin__card { width: min(440px, 100%); background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r-md); padding: 24px 24px 20px; display: grid; gap: 16px; }
+.signin__brand { display: flex; align-items: center; gap: 12px; }
+.signin__product { margin: 0; font-family: var(--kufi); font-weight: 700; font-size: var(--t-md); }
+.signin__city { margin: 0; font-size: var(--t-xs); color: var(--ink-2); }
+.signin h1 { margin: 4px 0 0; font-family: var(--kufi); font-size: var(--t-xl); }
+.signin h2 { margin: 0 0 8px; font-family: var(--kufi); font-size: var(--t-sm); color: var(--ink-2); font-weight: 500; }
+.signin p { margin: 0; }
+.signin__known ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.signin__known li { display: flex; align-items: stretch; gap: 6px; }
+.signin__account { flex: 1; display: flex; align-items: center; gap: 10px; text-align: start; padding: 8px 10px; background: #fff; border: 1px solid var(--rule); border-radius: var(--r-md); cursor: pointer; font: inherit; color: inherit; }
+.signin__account:hover { border-color: var(--teal); }
+.signin__account span:last-child { display: grid; }
+.signin__account small, .usermenu small { color: var(--ink-2); font-size: var(--t-xs); }
+.signin__forget { border: 0; background: none; color: var(--ink-2); font: inherit; font-size: var(--t-xs); cursor: pointer; padding: 0 6px; }
+.signin__forget:hover { color: var(--excluded); }
+.signin__avatar { display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 50%; background: var(--teal-soft); color: var(--teal); font-family: var(--kufi); font-weight: 700; font-size: var(--t-sm); }
+.signin__form { display: grid; gap: 8px; padding-top: 4px; }
+.signin__known + .signin__form { border-top: 1px solid var(--rule); padding-top: 16px; }
+.signin__form > label { font-family: var(--kufi); font-size: var(--t-sm); }
+.signin__form input[type="text"], .signin__form #si-name { font: inherit; padding: 9px 10px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: #fff; color: var(--ink); }
+.signin__form #si-name[aria-invalid="true"] { border-color: var(--excluded); }
+.signin__form fieldset { border: 0; padding: 0; margin: 8px 0 4px; display: grid; gap: 6px; }
+.signin__form legend { font-family: var(--kufi); font-size: var(--t-sm); margin-bottom: 6px; }
+.signin__role { position: relative; display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r-md); background: #fff; cursor: pointer; }
+.signin__role input { position: absolute; opacity: 0; }
+.signin__role small { color: var(--ink-2); font-size: var(--t-xs); }
+.signin__role.is-on { border-color: var(--teal); box-shadow: inset 0 0 0 1px var(--teal); background: color-mix(in srgb, var(--teal) 5%, #fff); }
+.signin__role:has(input:focus-visible) { outline: 2px solid var(--teal); outline-offset: 2px; }
+.signin__note { font-size: var(--t-xs); color: var(--ink-2); border-top: 1px dashed var(--rule); padding-top: 12px; }
+.signin__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.usermenu { display: flex; align-items: center; gap: 8px; }
+.usermenu__who { display: grid; line-height: 1.25; font-size: var(--t-sm); }
+.citizen__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.citizen__head h1 { margin: 0; }

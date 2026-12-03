@@ -46,7 +46,7 @@ interface State extends Persisted {
   setWindow: (m: number) => void;
   toggleLayer: (k: keyof Layers) => void;
 
-  submitReport: (r: { incidentType: Report["incidentType"]; location: XY; description: string; estimatedInjured: number }) => Report;
+  submitReport: (r: { incidentType: Report["incidentType"]; location: XY; description: string; estimatedInjured: number; ownerId: string }) => Report;
   reviewReport: (id: string) => void;
   rejectReport: (id: string, reason: string) => void;
   confirmReport: (id: string, incidentType: HazardType) => Incident;
@@ -118,11 +118,11 @@ export const useStore = create<State>((set, get) => ({
   setWindow: (windowMinutes) => set({ windowMinutes }),
   toggleLayer: (k) => set((s) => ({ layers: { ...s.layers, [k]: !s.layers[k] } })),
 
-  submitReport: ({ incidentType, location, description, estimatedInjured }) => {
+  submitReport: ({ incidentType, location, description, estimatedInjured, ownerId }) => {
     const report: Report = {
       id: uid("rep"), trackingCode: trackingCode(), clientRequestId: crypto.randomUUID(),
       incidentType, description, location, estimatedInjured, status: "received",
-      receivedAt: new Date().toISOString(), incidentId: null,
+      receivedAt: new Date().toISOString(), incidentId: null, ownerId,
     };
     set((s) => ({ reports: [report, ...s.reports] }));
     return report;

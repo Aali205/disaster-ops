@@ -25,6 +25,7 @@ the status the citizen sees.
 | Hazard results (fire, flood, earthquake, chemical tracer) | **Stand-in engines in the browser** (`src/api/mock/engines.ts`, model version `ui-standin-0.1`). Same output contract as the backend, labelled in the UI. Replace with the API. |
 | Road/facility assessment and routing | Stand-in following model-contracts §8 (`src/api/mock/assessment.ts`) |
 | Reports, incidents, tasks | Local state (`src/store/store.ts`) until the API is connected |
+| Sign-in | Demo sign-in with no password (`src/auth/`): roles citizen and operations staff, accounts remembered in the browser, one account per tab. Citizens see only their own reports; the operations room is staff-only. Replace with Clerk (as in Madar's backend) when the API is connected. |
 | Citizen guidance (way out, nearest shelter and hospital, flagged roads) | Stand-in (`src/api/mock/guidance.ts`): a buffer around the reported point until the incident has a finished run, then that run's assessment over its first hour. Walking routes; flagged roads cost more instead of being removed, because the person may already be inside. Needs a backend endpoint later. |
 
 ## Connecting Haidar's backend

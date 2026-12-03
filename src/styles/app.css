@@ -435,7 +435,20 @@ select, input:not([type]), input[type="text"], textarea {
 /* ---------- field verification ---------- */
 .field-report { border: 1px solid var(--rule); border-inline-start: 4px solid var(--ink-3); border-radius: var(--r-sm); background: #fff; padding: 10px 12px; display: grid; gap: 6px; font-size: var(--t-sm); }
 .field-report.is-ok { border-inline-start-color: var(--excluded); }
+.field-report.is-contained { border-inline-start-color: #2F7D4F; }
 .field-report ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 3px; }
 .field-report__verdict { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; }
 .field-report__rec { margin: 0; padding-top: 6px; border-top: 1px dashed var(--rule); }
 .card__status.is-new { color: var(--teal); font-weight: 600; }
+
+/* out-of-control actions under the situation report */
+.ooc { display: grid; gap: 8px; margin-top: 8px; }
+.ooc__steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 10px; font-size: var(--t-sm); }
+.ooc__steps p { margin: 0 0 4px; }
+/* evacuation alert in the citizen app */
+.evac { background: #B3261E; color: #fff; border-radius: var(--r-sm); padding: 12px 14px; display: grid; gap: 6px; margin: 10px 0; }
+.evac p { margin: 0; }
+.evac strong { font-size: var(--t-md, 1.05rem); }
+.evac .btn { justify-self: start; background: #fff; color: #B3261E; border-color: #fff; }
+.evac__guide { background: #fff; color: var(--ink); border-radius: var(--r-sm); padding: 8px; }
+.card__status.is-alarm { color: #B3261E; font-weight: 600; }

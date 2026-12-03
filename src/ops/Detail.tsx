@@ -1,13 +1,14 @@
 // The side panel: whatever is selected on the map or in the queue.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { City, HazardType } from "../data/city";
 import type { Closure, FacilityAssessment, FacilityState, Incident, Report, Task } from "../api/contracts";
 import { useStore, activeRun, busyTeams, closuresIn, elapsedNow, facilityStateOf, isActiveTask, taskProgress } from "../store/store";
 import { activeIncident, closedRoadIds, scenarioOf, useAssessment } from "../store/derived";
 import { useSession } from "../auth/session";
-import { DEMO_SPEEDUP, fieldReport, phaseOf, useNow, verifyTeams } from "./verification";
+import { DEMO_SPEEDUP, METHOD, fieldReport, methodFor, phaseOf, teamTrip, useNow, verifyTeams } from "./verification";
+import { PROCESSING_SECONDS, situationReport } from "./situation";
 import { requestRoute } from "../api/client";
 import { MOCK_MODEL_VERSION } from "../api/mock/engines";
 import {
@@ -96,11 +97,12 @@ function IncidentPanel({ city, inc }: { city: City; inc: Incident }) {
                   {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </select>
                 <p className="hint">يُثبت الطلب نسخة الخريطة والمدخلات قبل البدء. تغيير الإعدادات ينشئ تشغيلًا جديدًا ولا يمحو السابق.</p>
-                <button type="button" className="btn btn--primary" disabled={!template} onClick={() => startRun(inc.id, template)}>تشغيل الحساب</button>
+                <button type="button" className="btn btn--primary" disabled={!template} onClick={() => startRun(inc.id, template, true)}>تشغيل الحساب</button>
               </div>
             )}
             {run && <RunSummary />}
           </Section>
+          {run?.status === "finished" && <SituationSection city={city} inc={inc} />}
           {run?.status === "finished" && <AssessmentSection city={city} />}
           <DispatchSection city={city} inc={inc} />
         </>
@@ -108,6 +110,93 @@ function IncidentPanel({ city, inc }: { city: City; inc: Incident }) {
 
       {!isActive && myTasks.length > 0 && <p className="hint">{fmt(myTasks.length)} مهمة مسندة لهذه الحادثة.</p>}
     </>
+  );
+}
+
+/** "Processing" while the teams work, then the report: under control or out of control. */
+function SituationSection({ city, inc }: { city: City; inc: Incident }) {
+  const run = useStore(activeRun)!;
+  const sit = inc.situation?.runId === run.runId ? inc.situation : undefined;
+  const now = useNow(500, !!sit && !sit.settled);
+  const { assessSituation, settleSituation } = useStore.getState();
+  const left = sit ? Math.max(0, Math.ceil((Date.parse(sit.readyAt) - now) / 1000)) : 0;
+  useEffect(() => { if (sit && !sit.settled && left === 0) settleSituation(inc.id); }, [sit, left, inc.id, settleSituation]);
+
+  if (!sit) {
+    if (inc.status === "closed") return null;
+    return (
+      <Section title="تقرير الوضع">
+        <p className="hint">لم يصدر تقرير وضع لهذا الحساب بعد.</p>
+        <button type="button" className="btn" onClick={() => assessSituation(inc.id)}>إصدار تقرير الوضع</button>
+      </Section>
+    );
+  }
+  if (!sit.settled && left > 0) {
+    const done = 1 - left / PROCESSING_SECONDS;
+    return (
+      <Section title="تقرير الوضع">
+        <p><span className="chip" style={{ ["--c" as string]: "#C98A0B" }}>قيد المعالجة</span></p>
+        <div className="cap"><div className="cap__bar"><span style={{ inlineSize: `${Math.min(100, done * 100)}%` }} /></div></div>
+        <p className="hint" aria-live="polite">الفرق تعمل في الموقع وتجمع المعطيات. يصدر تقرير الوضع بعد {fmt(left)} ث.</p>
+      </Section>
+    );
+  }
+  const rep = situationReport(city, run, sit.units);
+  const ok = rep.verdict === "contained";
+  return (
+    <Section title="تقرير الوضع">
+      <div className={`field-report ${ok ? "is-contained" : "is-ok"}`} role="status">
+        <p className="field-report__verdict">
+          <span className="chip" style={{ ["--c" as string]: ok ? "#2F7D4F" : "#B3261E" }}>{rep.title}</span>
+          {sit.round > 1 && <span className="hint">إعادة تقييم رقم {fmt(sit.round - 1)}</span>}
+        </p>
+        <ul>{rep.lines.map((l) => <li key={l}>{l}</li>)}</ul>
+        {rep.reasons.length > 0 && (
+          <>
+            <p><strong>لماذا خارج السيطرة:</strong></p>
+            <ul>{rep.reasons.map((l) => <li key={l}>{l}</li>)}</ul>
+          </>
+        )}
+        <p className="field-report__rec"><strong>التوصية:</strong> {rep.recommendation}</p>
+      </div>
+      {ok && inc.status === "contained" && <p className="hint">انتقلت الحادثة إلى «تحت السيطرة».</p>}
+      {!ok && inc.status !== "closed" && <OutOfControlActions inc={inc} need={rep.unitsNeeded} />}
+    </Section>
+  );
+}
+
+/** What the room can do about an out-of-control incident, in the order it would do it. */
+function OutOfControlActions({ inc, need }: { inc: Incident; need: number }) {
+  const working = useStore((s) => s.tasks.filter((t) => t.incidentId === inc.id && isActiveTask(t)).length);
+  const a = useAssessment();
+  const { orderEvacuation, dispatchSuggested, assessSituation } = useStore.getState();
+  const [note, setNote] = useState("");
+  const send = () => {
+    const n = dispatchSuggested(inc.id, need, a?.excludedRoadIds ?? []);
+    setNote(n ? `أُرسلت ${fmt(n)} وحدة.` : "لا توجد وحدات مناسبة متاحة يمكنها الوصول الآن.");
+  };
+  return (
+    <div className="ooc">
+      <p className="hint">الحادثة صُعّدت إلى خطورة عالية وباقية «قيد المعالجة».</p>
+      <ol className="ooc__steps">
+        <li>
+          {inc.evacuation
+            ? <p><strong>صدر أمر الإخلاء</strong> ضمن {fmt(inc.evacuation.radiusM)} م من الحادثة {ago(inc.evacuation.issuedAt)}. يظهر تنبيه للمواطنين القريبين في تطبيق المواطن.</p>
+            : <><p>أمر إخلاء للمواطنين القريبين من الحادثة.</p><button type="button" className="btn btn--danger btn--small" onClick={() => orderEvacuation(inc.id)}>إصدار أمر إخلاء</button></>}
+        </li>
+        <li>
+          <p>الوحدات العاملة: {fmt(working)} من {fmt(need)} مطلوبة.</p>
+          {working < need
+            ? <button type="button" className="btn btn--primary btn--small" onClick={send}>إرسال الوحدات المقترحة ({fmt(need - working)})</button>
+            : <p className="hint">عدد الوحدات كافٍ.</p>}
+          {note && <p className="hint" role="status">{note}</p>}
+        </li>
+        <li>
+          <p>بعد إرسال الوحدات، اطلب تقييمًا جديدًا يحسب الوحدات العاملة.</p>
+          <button type="button" className="btn btn--small" onClick={() => assessSituation(inc.id, true)}>إعادة تقييم الوضع</button>
+        </li>
+      </ol>
+    </div>
   );
 }
 
@@ -187,7 +276,7 @@ function AssessmentSection({ city }: { city: City }) {
             <button type="button" onClick={() => select({ kind: "facility", id: fac.id })}>
               <span className="chip" style={{ ["--c" as string]: CLASS[f.classification].color }}>{CLASS[f.classification].label}</span>
               <span className="fac-list__name">{fac.name}</span>
-              <span className="fac-list__cap">{fmt(f.remainingCapacity)} {FACILITY[fac.kind].unit} متاح</span>
+              <span className="fac-list__cap">{fac.status === "open" ? `${fmt(f.remainingCapacity)} ${FACILITY[fac.kind].unit} متاح` : "غير متاح"}</span>
             </button>
           </li>
         ))}
@@ -281,28 +370,33 @@ function VerificationSection({ city, r }: { city: City; r: Report }) {
   const teams = useMemo(() => {
     const ex = closedNow ? closedNow.split(",") : [];
     return verifyTeams(city)
-      .map((t) => ({ t, route: requestRoute(city, t.node, r.location, ex, 0, 0) }))
+      .map((t) => ({ t, route: teamTrip(city, t, r.location, r.incidentType, ex) }))
       .sort((a, b) => (a.route.status === "reachable" ? a.route.estimatedSeconds : 1e9) - (b.route.status === "reachable" ? b.route.estimatedSeconds : 1e9));
-  }, [city, r.location, closedNow]);
+  }, [city, r.location, r.incidentType, closedNow]);
   const free = teams.filter(({ t }) => !busy.has(t.id));
+  const method = methodFor(r.incidentType);
 
   if (!v) {
     if (!open) return null;
     return (
       <Section title="التحقق الميداني">
-        <p className="hint">أرسل فريق تحقق إلى موقع البلاغ. يعاين الفريق المكان ويرسل تقريرًا مختصرًا، والقرار يبقى لغرفة العمليات.</p>
+        <p className="hint">{method === "drone"
+          ? "بلاغ حريق أو فيضان: يرسل فريق التحقق طائرة مسيّرة تطير مباشرة إلى الموقع وتصوّره، فيصل التقرير أسرع. القرار يبقى لغرفة العمليات."
+          : r.incidentType === "chemical"
+            ? "بلاغ تسرب كيميائي: يجب أن يذهب الفريق ميدانيًا ليقيس ويتأكد، ولا تكفي الصور. القرار يبقى لغرفة العمليات."
+            : "أرسل فريق تحقق إلى موقع البلاغ. يعاين الفريق المكان ويرسل تقريرًا مختصرًا، والقرار يبقى لغرفة العمليات."}</p>
         {free.length === 0 && <p className="hint">كل فرق التحقق في مهام الآن.</p>}
         <ul className="units">
           {free.slice(0, 3).map(({ t, route }, i) => (
             <li key={t.id}>
-              <span className="unit-badge" style={{ ["--c" as string]: "#125D66" }}>تحقق</span>
+              <span className="unit-badge" style={{ ["--c" as string]: "#125D66" }}>{method === "drone" ? "مسيّرة" : "ميداني"}</span>
               <span className="units__name">{t.name}<small className="hint"> · {t.station}</small></span>
               {route.status === "reachable"
                 ? <span className="units__eta">{km(route.lengthMeters)} · {minutes(route.estimatedSeconds)}</span>
                 : <span className="units__eta units__eta--bad" title={route.reason}>تعذّر الوصول</span>}
               <button type="button" className={`btn btn--small ${i === 0 ? "btn--primary" : ""}`} disabled={route.status !== "reachable"}
                 onClick={() => dispatchVerification(r.id, t.id, closedNow ? closedNow.split(",") : [], user?.name)}>
-                {i === 0 ? "إرسال الأقرب" : "إرسال"}
+                {i === 0 ? (method === "drone" ? "إرسال المسيّرة الأقرب" : "إرسال الأقرب") : "إرسال"}
               </button>
             </li>
           ))}
@@ -315,11 +409,11 @@ function VerificationSection({ city, r }: { city: City; r: Report }) {
   if (ph.phase === "en_route" || ph.phase === "on_site") {
     return (
       <Section title="التحقق الميداني" aside={<button type="button" className="link" onClick={() => cancelVerification(v.id)}>إلغاء</button>}>
-        <p><strong>{v.teamName}</strong> {ph.phase === "en_route" ? "في الطريق إلى الموقع" : "في الموقع يعاين المكان"}</p>
+        <p><strong>{v.teamName}</strong> · {METHOD[v.method ?? "ground"].label}: {ph.phase === "en_route" ? METHOD[v.method ?? "ground"].going : METHOD[v.method ?? "ground"].there}</p>
         <div className="cap"><div className="cap__bar"><span style={{ inlineSize: `${ph.phase === "en_route" ? ph.fraction * 100 : 100}%` }} /></div></div>
         <p className="hint">
           {ph.phase === "en_route"
-            ? `يصل خلال ${fmt(ph.secondsLeft)} ث في العرض (${km(v.route.lengthMeters)}، نحو ${minutes(v.route.estimatedSeconds)} في الواقع؛ الوقت مسرّع ×${fmt(DEMO_SPEEDUP)}).`
+            ? `${v.method === "drone" ? "تصل" : "يصل"} خلال ${fmt(ph.secondsLeft)} ث في العرض (${km(v.route.lengthMeters)}${v.method === "drone" ? " طيرانًا مباشرًا" : ""}، نحو ${minutes(v.route.estimatedSeconds)} في الواقع؛ الوقت مسرّع ×${fmt(DEMO_SPEEDUP)}).`
             : `التقرير خلال ${fmt(ph.secondsLeft)} ث.`}
         </p>
       </Section>
@@ -335,6 +429,7 @@ function VerificationSection({ city, r }: { city: City; r: Report }) {
       <div className={`field-report ${ok ? "is-ok" : "is-false"}`}>
         <p className="field-report__verdict">
           <span className="chip" style={{ ["--c" as string]: ok ? "#B3261E" : "#56656C" }}>{ok ? "مؤكد ميدانيًا" : "لم يُرصد شيء"}</span>
+          <strong>{fr.title}</strong>
           <span className="hint">{v.teamName}</span>
         </p>
         <ul>{fr.lines.map((l) => <li key={l}>{l}</li>)}</ul>
@@ -465,6 +560,7 @@ function FacilityStateSection({ id, kind }: { id: string; kind: "hospital" | "sh
             </div>
             <p>{fmt(st.occupiedCount)} مشغول · {fmt(st.reservedCount)} محجوز · {fmt(free)} متاح من {fmt(st.effectiveCapacity)} {unit}</p>
           </div>
+          {st.status === "closed" && st.closedByIncident && <p className="hint">أُغلق تلقائيًا لأنه في منطقة حادثة مؤكدة، ويعود مفتوحًا عند إغلاق الحادثة.</p>}
           {st.status !== "open" && <p className="hint">المرفق غير المفتوح لا يُقترح في التقييم ولا في إرشاد المواطن.</p>}
           {st.version > 1 && <p className="hint">عُدّل {fmt(st.version - 1)} مرة من غرفة العمليات.</p>}
         </>
@@ -693,8 +789,8 @@ function FacilitiesOverview({ city }: { city: City }) {
             <li key={f.id}>
               <button type="button" onClick={() => select({ kind: "facility", id: f.id })}>
                 <span className="chip" style={{ ["--c" as string]: st.color }}>{st.label}</span>
-                <span className="fac-list__name">{f.name}{states[f.id] ? " · معدّل" : ""}</span>
-                <span className="fac-list__cap">{fmt(Math.max(0, f.capacity - f.occupancy))} {FACILITY[f.kind].unit} متاح</span>
+                <span className="fac-list__name">{f.name}{states[f.id]?.closedByIncident && f.status === "closed" ? " · منطقة حادثة" : states[f.id] ? " · معدّل" : ""}</span>
+                <span className="fac-list__cap">{f.status === "open" ? `${fmt(Math.max(0, f.capacity - f.occupancy))} ${FACILITY[f.kind].unit} متاح` : "غير متاح"}</span>
               </button>
             </li>
           );

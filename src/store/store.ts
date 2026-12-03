@@ -5,7 +5,9 @@
 import { create } from "zustand";
 import { placeScenario, type City, type HazardType, type XY } from "../data/city";
 import type { Closure, FacilityState, Incident, Report, SimulationRun, Task, Verification } from "../api/contracts";
-import { DEMO_REPORTS, demoReport, phaseOf, verifyTeams } from "../ops/verification";
+import { facilitiesInArea, methodFor, phaseOf, teamTrip, verifyTeams } from "../ops/verification";
+import { PROCESSING_SECONDS, evacuationRadius, situationMetrics, situationReport } from "../ops/situation";
+import { SPECIALTY_FOR } from "../ui/theme";
 import { requestRoute, requestRun } from "../api/client";
 
 const STORAGE_KEY = "disaster-ops/v1";
@@ -29,8 +31,6 @@ interface Persisted {
   closures: Closure[];
   facilityStates: Record<string, FacilityState>;
   verifications: Verification[];
-  /** Demo report templates already sent, by index. */
-  demoSent: number[];
 }
 
 interface State extends Persisted {
@@ -57,12 +57,21 @@ interface State extends Persisted {
   setWindow: (m: number) => void;
   toggleLayer: (k: keyof Layers) => void;
 
-  submitReport: (r: { incidentType: Report["incidentType"]; location: XY; description: string; estimatedInjured: number; ownerId?: string; simTruth?: Report["simTruth"] }) => Report;
+  submitReport: (r: { incidentType: Report["incidentType"]; location: XY; description: string; estimatedInjured: number; ownerId?: string }) => Report;
   reviewReport: (id: string) => void;
   rejectReport: (id: string, reason: string) => void;
   confirmReport: (id: string, incidentType: HazardType) => Incident;
   attachToIncident: (reportId: string, incidentId: string) => void;
-  startRun: (incidentId: string, scenarioId: string) => Promise<void>;
+  /** fresh: started from the button; the incident goes to "in progress" and gets a situation report. */
+  startRun: (incidentId: string, scenarioId: string, fresh?: boolean) => Promise<void>;
+  /** Start the processing period that ends in a situation report for the incident's finished run. */
+  assessSituation: (incidentId: string, reevaluate?: boolean) => void;
+  /** Alert citizens near an out-of-control incident to leave the area. */
+  orderEvacuation: (incidentId: string) => void;
+  /** Send the nearest suitable free units until the incident has `needed`. Returns how many were sent. */
+  dispatchSuggested: (incidentId: string, needed: number, excludedRoadIds: string[]) => number;
+  /** Apply a situation report whose processing time is over. */
+  settleSituation: (incidentId: string) => void;
   assignUnit: (incidentId: string, unitId: string, excludedRoadIds: string[]) => Task;
   setTaskStatus: (taskId: string, status: Task["status"]) => void;
   setIncidentStatus: (id: string, status: Incident["status"]) => void;
@@ -76,8 +85,6 @@ interface State extends Persisted {
   /** Send a verification team; the report moves to "reviewing". */
   dispatchVerification: (reportId: string, teamId: string, excludedRoadIds: string[], by?: string) => Verification | null;
   cancelVerification: (id: string) => void;
-  /** Send the next of the five demo reports (random order). Null when all five are out. */
-  sendDemoReport: () => Report | null;
 }
 
 const uid = (p: string) => `${p}-${crypto.randomUUID().slice(0, 8)}`;
@@ -99,13 +106,13 @@ function seedData(): Persisted {
   const incidents: Incident[] = [
     { id: "inc-seed-1", incidentNumber: "ح-٠٠١", incidentType: "fire", title: "حريق مساحة مشجرة شمال شرق المدينة", location: [4750, 4750], severity: "high", status: "confirmed", reportIds: ["rep-seed-4"], scenarioId: "scenario-woodland", runId: null, verifiedAt: iso(12) },
   ];
-  return { reports, incidents, tasks: [], closures: [], facilityStates: {}, verifications: [], demoSent: [] };
+  return { reports, incidents, tasks: [], closures: [], facilityStates: {}, verifications: [] };
 }
 
 function load(): Persisted {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return { closures: [], facilityStates: {}, verifications: [], demoSent: [], ...JSON.parse(raw) };
+    if (raw) return { closures: [], facilityStates: {}, verifications: [], ...JSON.parse(raw) };
   } catch { /* fall through to seed */ }
   return seedData();
 }
@@ -141,14 +148,27 @@ export const useStore = create<State>((set, get) => ({
   setWindow: (windowMinutes) => set({ windowMinutes }),
   toggleLayer: (k) => set((s) => ({ layers: { ...s.layers, [k]: !s.layers[k] } })),
 
-  submitReport: ({ incidentType, location, description, estimatedInjured, ownerId, simTruth }) => {
+  submitReport: ({ incidentType, location, description, estimatedInjured, ownerId }) => {
     const report: Report = {
       id: uid("rep"), trackingCode: trackingCode(), clientRequestId: crypto.randomUUID(),
       incidentType, description, location, estimatedInjured, status: "received",
-      receivedAt: new Date().toISOString(), incidentId: null, ownerId, simTruth,
+      receivedAt: new Date().toISOString(), incidentId: null, ownerId,
     };
     set((s) => ({ reports: [report, ...s.reports] }));
-    return report;
+    // the nearest free verification team leaves at once; if none is free, the room sends one later
+    const s = get();
+    if (s.city) {
+      const busy = busyTeams(s.verifications, Date.now());
+      const now = elapsedNow(s);
+      const closed = closuresIn(s.closures, now, now + s.windowMinutes * 60).map((c) => c.roadId);
+      const best = verifyTeams(s.city)
+        .filter((t) => !busy.has(t.id))
+        .map((t) => ({ t, r: teamTrip(s.city!, t, location, incidentType, closed) }))
+        .filter((x) => x.r.status === "reachable")
+        .sort((a, b) => a.r.estimatedSeconds - b.r.estimatedSeconds)[0];
+      if (best) get().dispatchVerification(report.id, best.t.id, closed, "إرسال تلقائي");
+    }
+    return get().reports.find((x) => x.id === report.id) ?? report;
   },
   reviewReport: (id) => set((s) => ({ reports: s.reports.map((r) => (r.id === id && r.status === "received" ? { ...r, status: "reviewing" } : r)) })),
   rejectReport: (id, reason) => set((s) => ({ reports: s.reports.map((r) => (r.id === id ? { ...r, status: "rejected", rejectReason: reason } : r)) })),
@@ -162,12 +182,21 @@ export const useStore = create<State>((set, get) => ({
       severity: r.estimatedInjured > 2 ? "high" : r.estimatedInjured > 0 ? "medium" : "low",
       status: "confirmed", reportIds: [id], scenarioId: null, runId: null, verifiedAt: new Date().toISOString(),
     };
+    // hospitals and shelters in the report's area close while the incident lasts
+    const s0 = get();
+    const facilityStates = { ...s0.facilityStates };
+    for (const { f } of s0.city ? facilitiesInArea(s0.city, r.location) : []) {
+      const st = facilityStateOf(s0, f.id);
+      facilityStates[f.id] = { ...st, status: "closed", closedByIncident: incident.id, version: st.version + 1 };
+    }
     set((s) => ({
       incidents: [incident, ...s.incidents],
       reports: s.reports.map((x) => (x.id === id ? { ...x, status: "confirmed", incidentId: incident.id } : x)),
       activeIncidentId: incident.id,
       selection: { kind: "incident", id: incident.id },
       frameIndex: 0,
+      facilityStates,
+      city: s.baseCity && withFacilityStates(s.baseCity, facilityStates),
     }));
     return incident;
   },
@@ -176,12 +205,16 @@ export const useStore = create<State>((set, get) => ({
       reports: s.reports.map((x) => (x.id === reportId ? { ...x, status: "merged", incidentId } : x)),
       incidents: s.incidents.map((i) => (i.id === incidentId ? { ...i, reportIds: [...i.reportIds, reportId] } : i)),
     })),
-  startRun: async (incidentId, scenarioId) => {
+  startRun: async (incidentId, scenarioId, fresh = false) => {
     const city = get().city;
     if (!city) return;
     const inc = get().incidents.find((i) => i.id === incidentId);
     const scenario = placeScenario(city.scenarios.find((s) => s.id === scenarioId)!, inc?.location);
-    set((s) => ({ incidents: s.incidents.map((i) => (i.id === incidentId ? { ...i, scenarioId } : i)) }));
+    const early: Incident["status"][] = ["new", "confirmed", "assigned"];
+    set((s) => ({ incidents: s.incidents.map((i) => (i.id !== incidentId ? i : {
+      ...i, scenarioId,
+      ...(fresh ? { situation: undefined, status: early.includes(i.status) ? "in_progress" as const : i.status } : {}),
+    })) }));
     await requestRun({
       city, scenario, incidentId, contextId: CONTEXT_ID,
       onUpdate: (run) => {
@@ -193,8 +226,67 @@ export const useStore = create<State>((set, get) => ({
           const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
           set({ frameIndex: 0, playing: !reduce });
         }
+        if (run.status !== "finished") return;
+        const sit = get().incidents.find((i) => i.id === incidentId)?.situation;
+        if (fresh && !sit) get().assessSituation(incidentId);
+        else if (sit && !sit.settled && sit.runId === run.runId) {
+          // reloaded while the teams were still working: finish the wait that is left
+          setTimeout(() => get().settleSituation(incidentId), Math.max(0, Date.parse(sit.readyAt) - Date.now()));
+        }
       },
     });
+  },
+  assessSituation: (incidentId, reevaluate = false) => {
+    const { city, incidents, runs, tasks } = get();
+    const inc = incidents.find((i) => i.id === incidentId);
+    const run = inc?.runId ? runs[inc.runId] : undefined;
+    if (!city || !inc || !run || run.status !== "finished") return;
+    const units = reevaluate ? tasks.filter((t) => t.incidentId === incidentId && isActiveTask(t)).length : undefined;
+    const { verdict } = situationReport(city, run, units);
+    const readyAt = new Date(Date.now() + PROCESSING_SECONDS * 1000).toISOString();
+    const round = reevaluate && inc.situation?.runId === run.runId ? inc.situation.round + 1 : 1;
+    set((s) => ({ incidents: s.incidents.map((i) => (i.id !== incidentId ? i : {
+      ...i, status: ["new", "confirmed", "assigned", "contained"].includes(i.status) ? "in_progress" as const : i.status,
+      situation: { runId: run.runId, readyAt, verdict, settled: false, round, units },
+    })) }));
+    setTimeout(() => get().settleSituation(incidentId), PROCESSING_SECONDS * 1000);
+  },
+  settleSituation: (incidentId) => {
+    set((s) => ({ incidents: s.incidents.map((i) => {
+      const sit = i.situation;
+      if (i.id !== incidentId || !sit || sit.settled || Date.now() < Date.parse(sit.readyAt) - 50) return i;
+      // under control: the incident moves on to "contained"; out of control: it stays in progress
+      const status = sit.verdict === "contained" && i.status === "in_progress" ? "contained" as const : i.status;
+      // out of control: escalate
+      const severity = sit.verdict === "out_of_control" ? "high" as const : i.severity;
+      return { ...i, status, severity, situation: { ...sit, settled: true } };
+    }) }));
+  },
+  orderEvacuation: (incidentId) => {
+    const { city, incidents, runs } = get();
+    const inc = incidents.find((i) => i.id === incidentId);
+    const run = inc?.runId ? runs[inc.runId] : undefined;
+    if (!city || !inc || !run || run.status !== "finished") return;
+    const radiusM = evacuationRadius(situationMetrics(city, run));
+    set((s) => ({ incidents: s.incidents.map((i) => (i.id === incidentId ? { ...i, evacuation: { issuedAt: new Date().toISOString(), radiusM } } : i)) }));
+  },
+  dispatchSuggested: (incidentId, needed, excludedRoadIds) => {
+    const { city, incidents, tasks, runs, frameIndex } = get();
+    const inc = incidents.find((i) => i.id === incidentId);
+    if (!city || !inc) return 0;
+    const working = tasks.filter((t) => t.incidentId === incidentId && isActiveTask(t)).length;
+    const busy = new Set(tasks.filter(isActiveTask).map((t) => t.unitId));
+    const wanted = SPECIALTY_FOR[inc.incidentType];
+    const run = inc.runId ? runs[inc.runId] : undefined;
+    const elapsed = run?.frames[frameIndex]?.elapsedSeconds ?? 0;
+    const pick = city.units
+      .filter((u) => wanted.includes(u.specialty) && !busy.has(u.id))
+      .map((u) => ({ u, r: requestRoute(city, u.node, inc.location, excludedRoadIds, elapsed, get().windowMinutes * 60) }))
+      .filter((x) => x.r.status === "reachable")
+      .sort((a, b) => wanted.indexOf(a.u.specialty) - wanted.indexOf(b.u.specialty) || a.r.estimatedSeconds - b.r.estimatedSeconds)
+      .slice(0, Math.max(0, needed - working));
+    for (const { u } of pick) get().assignUnit(incidentId, u.id, excludedRoadIds);
+    return pick.length;
   },
   assignUnit: (incidentId, unitId, excludedRoadIds) => {
     const { city, incidents, runs, frameIndex } = get();
@@ -221,10 +313,14 @@ export const useStore = create<State>((set, get) => ({
     set((s) => {
       const incidents = s.incidents.map((i) => (i.id === id ? { ...i, status } : i));
       const tasks = s.tasks.map((t) => (t.incidentId === id && isActiveTask(t) ? { ...t, status: "completed" as const } : t));
-      if (s.activeIncidentId !== id) return { incidents, tasks };
+      // facilities closed because they were in this incident's area open again
+      const facilityStates = Object.fromEntries(Object.entries(s.facilityStates).map(([fid, st]) => [fid,
+        st.closedByIncident === id && st.status === "closed" ? { ...st, status: "open" as const, closedByIncident: undefined, version: st.version + 1 } : st]));
+      const city = s.baseCity && withFacilityStates(s.baseCity, facilityStates);
+      if (s.activeIncidentId !== id) return { incidents, tasks, facilityStates, city };
       const next = incidents.find((i) => i.status !== "closed")?.id ?? null;
       const shown = s.selection?.kind === "incident" && s.selection.id === id;
-      return { incidents, tasks, activeIncidentId: next, frameIndex: 0, playing: false, selection: shown ? null : s.selection };
+      return { incidents, tasks, facilityStates, city, activeIncidentId: next, frameIndex: 0, playing: false, selection: shown ? null : s.selection };
     });
     const next = get().activeIncidentId;
     const inc = next ? get().incidents.find((i) => i.id === next) : undefined;
@@ -243,11 +339,11 @@ export const useStore = create<State>((set, get) => ({
     const r = reports.find((x) => x.id === reportId);
     const team = city && verifyTeams(city).find((t) => t.id === teamId);
     if (!city || !r || !team) return null;
-    const route = requestRoute(city, team.node, r.location, excludedRoadIds, 0, 0);
+    const route = teamTrip(city, team, r.location, r.incidentType, excludedRoadIds);
     if (route.status !== "reachable") return null;
     const v: Verification = {
       id: uid("ver"), reportId, teamId, teamName: team.name, dispatchedAt: new Date().toISOString(),
-      route, status: "active", dispatchedBy: by,
+      route, status: "active", dispatchedBy: by, method: methodFor(r.incidentType),
     };
     set((s) => ({
       verifications: [v, ...s.verifications],
@@ -256,16 +352,6 @@ export const useStore = create<State>((set, get) => ({
     return v;
   },
   cancelVerification: (id) => set((s) => ({ verifications: s.verifications.map((v) => (v.id === id ? { ...v, status: "cancelled" } : v)) })),
-  sendDemoReport: () => {
-    const { city, demoSent } = get();
-    const left = DEMO_REPORTS.map((_, i) => i).filter((i) => !demoSent.includes(i));
-    if (!city || !left.length) return null;
-    const i = left[Math.floor(Math.random() * left.length)];
-    const r = get().submitReport(demoReport(city, i));
-    set((s) => ({ demoSent: [...s.demoSent, i] }));
-    return r;
-  },
-
   addClosure: ({ roadId, reason, validFromSeconds, validToSeconds, createdBy }) => {
     const c: Closure = {
       id: uid("clo"), roadId, origin: "operator", reason: reason.trim(), status: "active",
@@ -320,18 +406,18 @@ let writing = false;
 useStore.subscribe((s, prev) => {
   if (s.reports === prev.reports && s.incidents === prev.incidents && s.tasks === prev.tasks &&
       s.closures === prev.closures && s.facilityStates === prev.facilityStates &&
-      s.verifications === prev.verifications && s.demoSent === prev.demoSent) return;
+      s.verifications === prev.verifications) return;
   if (writing) return;
   const data: Persisted = {
     reports: s.reports, incidents: s.incidents, tasks: s.tasks, closures: s.closures, facilityStates: s.facilityStates,
-    verifications: s.verifications, demoSent: s.demoSent,
+    verifications: s.verifications,
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
 });
 window.addEventListener("storage", (e) => {
   if (e.key !== STORAGE_KEY || !e.newValue) return;
   writing = true;
-  const data = { closures: [], facilityStates: {}, verifications: [], demoSent: [], ...JSON.parse(e.newValue) } as Persisted;
+  const data = { closures: [], facilityStates: {}, verifications: [], ...JSON.parse(e.newValue) } as Persisted;
   const base = useStore.getState().baseCity;
   // keep run ids that this tab already computed
   const runIds = new Map(useStore.getState().incidents.map((i) => [i.id, i.runId]));

@@ -66,6 +66,31 @@ function Track({ r, city }: { r: Report; city: City }) {
   );
 }
 
+/** The operations room ordered an evacuation and one of this citizen's reports lies inside it. */
+function EvacuationAlert({ city, reports }: { city: City; reports: Report[] }) {
+  const incidents = useStore((s) => s.incidents);
+  const [open, setOpen] = useState(false);
+  let hit: { r: Report; label: string; radius: number } | null = null;
+  for (const inc of incidents) {
+    if (inc.status === "closed" || !inc.evacuation) continue;
+    const r = reports.find((x) => x.status !== "rejected" &&
+      Math.hypot(x.location[0] - inc.location[0], x.location[1] - inc.location[1]) <= inc.evacuation!.radiusM);
+    if (r) { hit = { r, label: HAZARD[inc.incidentType].label, radius: inc.evacuation.radiusM }; break; }
+  }
+  if (!hit) return null;
+  return (
+    <section className="evac" role="alert">
+      <strong>أمر إخلاء فوري</strong>
+      <p>غرفة العمليات أصدرت أمر إخلاء بسبب {hit.label} خارج نطاق السيطرة. موقع بلاغك (<bdi>{hit.r.trackingCode}</bdi>) داخل مسافة {fmt(hit.radius)} م من الحادثة.</p>
+      <p>غادر المنطقة الآن مشيًا بعيدًا عن الخطر، واتجه إلى أقرب ملجأ.</p>
+      <button type="button" className="btn btn--small" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "إخفاء طريق الإخلاء" : "طريق الإخلاء وأقرب ملجأ"}
+      </button>
+      {open && <div className="evac__guide"><EscapeGuide city={city} report={hit.r} /></div>}
+    </section>
+  );
+}
+
 export function CitizenApp({ city }: { city: City }) {
   const reports = useStore((s) => s.reports);
   const submitReport = useStore((s) => s.submitReport);
@@ -105,6 +130,8 @@ export function CitizenApp({ city }: { city: City }) {
             <button type="button" aria-pressed={view === "mine"} onClick={() => setView("mine")}>بلاغاتي {my.length ? `(${fmt(my.length)})` : ""}</button>
           </nav>
         </header>
+
+        <EvacuationAlert city={city} reports={my} />
 
         {view === "new" && sent && (
           <section className="sent" aria-live="polite">

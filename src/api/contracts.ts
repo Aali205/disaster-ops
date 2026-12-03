@@ -22,8 +22,6 @@ export interface Report {
   rejectReason?: string;
   /** Account that sent the report (Madar: the report owner). Seed reports have none. */
   ownerId?: string;
-  /** UI simulation only: hidden ground truth used by the verification team. Never shown to operators. */
-  simTruth?: "real" | "false";
 }
 
 /** A verification team sent to a report (UI addition; not in Madar's backend). */
@@ -36,6 +34,8 @@ export interface Verification {
   route: RouteResult;
   status: "active" | "cancelled";
   dispatchedBy?: string;
+  /** UI: fire and flood are checked by drone, the rest by a team on the ground. Missing = ground. */
+  method?: "drone" | "ground";
 }
 
 export type IncidentStatus = "new" | "confirmed" | "assigned" | "in_progress" | "contained" | "closed";
@@ -52,6 +52,16 @@ export interface Incident {
   scenarioId: string | null;
   runId: string | null;
   verifiedAt: string | null;
+  /** UI: situation report after the calculation (see src/ops/situation.ts). */
+  situation?: {
+    runId: string; readyAt: string; verdict: "contained" | "out_of_control"; settled: boolean;
+    /** 1 for the first report; re-evaluations count up and take the units on the incident into account. */
+    round: number;
+    /** Units working on the incident when a re-evaluation was asked for. */
+    units?: number;
+  };
+  /** UI: evacuation order for citizens within this distance of the incident. */
+  evacuation?: { issuedAt: string; radiusM: number };
 }
 
 export type TaskStatus =
@@ -140,7 +150,7 @@ export interface RouteResult {
   roadIds: string[];
   lengthMeters: number;
   estimatedSeconds: number;
-  travelMode: "vehicle";
+  travelMode: "vehicle" | "air";
   evaluatedAtSeconds: number;
   windowSeconds: number;
 }
@@ -213,4 +223,6 @@ export interface FacilityState {
   occupiedCount: number;
   reservedCount: number;
   version: number;
+  /** UI: closed automatically because it lies in this incident's area; reopens when it closes. */
+  closedByIncident?: string;
 }

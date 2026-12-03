@@ -525,11 +525,22 @@ export function MapView({ city, mode, picked, onPick, guide, focus = "shelter" }
             ctx.setLineDash([4, 4]); ctx.strokeStyle = C.teal; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
           }
           const [sx, sy] = toS(...pos.p);
-          ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI * 2);
-          ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = C.teal; ctx.stroke();
-          // magnifier: the team looks, it does not respond
-          ctx.beginPath(); ctx.arc(sx - 1.2, sy - 1.2, 3.4, 0, Math.PI * 2); ctx.lineWidth = 1.6; ctx.stroke();
-          ctx.beginPath(); ctx.moveTo(sx + 1.3, sy + 1.3); ctx.lineTo(sx + 4.2, sy + 4.2); ctx.stroke();
+          if (v.method === "drone") {
+            // drone: four rotors on a cross, no disc, so it reads as flying above the roads
+            ctx.strokeStyle = C.teal; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(sx - 6, sy - 6); ctx.lineTo(sx + 6, sy + 6); ctx.moveTo(sx + 6, sy - 6); ctx.lineTo(sx - 6, sy + 6); ctx.stroke();
+            for (const [dx, dy] of [[-6, -6], [6, -6], [-6, 6], [6, 6]]) {
+              ctx.beginPath(); ctx.arc(sx + dx, sy + dy, 3.6, 0, Math.PI * 2);
+              ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = 1.6; ctx.stroke();
+            }
+            ctx.beginPath(); ctx.arc(sx, sy, 2.6, 0, Math.PI * 2); ctx.fillStyle = C.teal; ctx.fill();
+          } else {
+            ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI * 2);
+            ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = C.teal; ctx.stroke();
+            // magnifier: the team looks, it does not respond
+            ctx.beginPath(); ctx.arc(sx - 1.2, sy - 1.2, 3.4, 0, Math.PI * 2); ctx.lineWidth = 1.6; ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(sx + 1.3, sy + 1.3); ctx.lineTo(sx + 4.2, sy + 4.2); ctx.stroke();
+          }
           if (ph.phase === "on_site" && !reduceMotion()) {
             const k = (nowMs / 1200) % 1;
             ctx.beginPath(); ctx.arc(sx, sy, 9 + k * 14, 0, Math.PI * 2);
@@ -559,8 +570,22 @@ export function MapView({ city, mode, picked, onPick, guide, focus = "shelter" }
             ctx.beginPath(); ctx.arc(sx, sy, 8 + ph * 22, 0, Math.PI * 2);
             ctx.strokeStyle = col; ctx.globalAlpha = 1 - ph; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1;
           }
+          if (i.evacuation) {
+            // evacuation zone: red dashed circle at its real size
+            const r = i.evacuation.radiusM * cam.current.scale;
+            ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(179,38,30,0.07)"; ctx.fill();
+            ctx.setLineDash([6, 5]); ctx.strokeStyle = "#B3261E"; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+          }
           ctx.beginPath(); ctx.moveTo(sx, sy - 9); ctx.lineTo(sx + 9, sy); ctx.lineTo(sx, sy + 9); ctx.lineTo(sx - 9, sy); ctx.closePath();
           ctx.fillStyle = col; ctx.strokeStyle = active ? C.ink : "#fff"; ctx.lineWidth = active ? 2 : 1.5; ctx.fill(); ctx.stroke();
+          if (i.situation?.settled && i.situation.verdict === "out_of_control") {
+            // out of control: red "!" badge
+            ctx.beginPath(); ctx.arc(sx + 10, sy - 10, 6.5, 0, Math.PI * 2); ctx.fillStyle = "#B3261E"; ctx.fill();
+            ctx.lineWidth = 1.5; ctx.strokeStyle = "#fff"; ctx.stroke();
+            ctx.fillStyle = "#fff"; ctx.font = "bold 10px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+            ctx.fillText("!", sx + 10, sy - 9.5);
+          }
         }
       }
 

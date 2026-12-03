@@ -9,7 +9,8 @@ import { C, CLASS, DAMAGE, HAZARD, REPORT_STATUS, ago, clock, fmt } from "../ui/
 import { HazardIcon } from "../ui/icons";
 import { API_MODE } from "../api/client";
 import { UserMenu } from "../auth/SignIn";
-import { DEMO_REPORTS, phaseOf, useNow } from "./verification";
+import { phaseOf, useNow } from "./verification";
+const DRONE = "مسيّرة ";
 import type { Layers } from "../store/store";
 
 function TopBar({ city }: { city: City }) {
@@ -35,27 +36,10 @@ function TopBar({ city }: { city: City }) {
           {API_MODE === "mock" ? "بيانات محلية، غير متصل بالخادم" : "متصل بالخادم"}
         </span>
         <a className="btn btn--ghost" href="#/citizen" target="_blank" rel="noreferrer">فتح تطبيق المواطن</a>
-        <DemoButton />
         <UserMenu />
         <button type="button" className="btn btn--ghost" onClick={() => { if (confirm("إعادة التجربة إلى بلاغاتها الأولى؟ ستُحذف البلاغات والمهام المحلية في هذا المتصفح.")) resetDemo(); }}>إعادة التجربة</button>
       </div>
     </header>
-  );
-}
-
-/** Sends the five presentation reports one at a time, in random order. */
-function DemoButton() {
-  const sent = useStore((s) => s.demoSent.length);
-  const sendDemoReport = useStore((s) => s.sendDemoReport);
-  const select = useStore((s) => s.select);
-  const total = DEMO_REPORTS.length;
-  const done = sent >= total;
-  return (
-    <button type="button" className="btn btn--ghost" disabled={done}
-      title={done ? "أُرسلت البلاغات التجريبية كلها. «إعادة التجربة» تعيدها." : "يرسل بلاغًا تجريبيًا عشوائيًا كأنه من مواطن"}
-      onClick={() => { const r = sendDemoReport(); if (r) select({ kind: "report", id: r.id }); }}>
-      {done ? "أُرسلت البلاغات التجريبية" : `بلاغ تجريبي (${fmt(sent + 1)} من ${fmt(total)})`}
-    </button>
   );
 }
 
@@ -73,8 +57,9 @@ function Queue() {
     const v = live.find((x) => x.reportId === id);
     if (!v) return "";
     const p = phaseOf(v, now);
-    return p.phase === "en_route" ? ` · ${v.teamName} في الطريق (${fmt(p.secondsLeft)} ث)`
-      : p.phase === "on_site" ? ` · ${v.teamName} في الموقع`
+    const who = v.method === "drone" ? `${DRONE}${v.teamName}` : v.teamName;
+    return p.phase === "en_route" ? ` · ${who} ${v.method === "drone" ? "في الجو" : "في الطريق"} (${fmt(p.secondsLeft)} ث)`
+      : p.phase === "on_site" ? ` · ${who} ${v.method === "drone" ? "فوق الموقع" : "في الموقع"}`
       : " · وصل تقرير التحقق";
   };
   const open = incidents.filter((i) => i.status !== "closed");
@@ -124,6 +109,11 @@ function Queue() {
                   <span className="card__body">
                     <span className="card__line"><strong>{i.incidentNumber}</strong><span className="card__time">{i.id === activeId ? "معروضة على الخريطة" : ""}</span></span>
                     <span className="card__text">{i.title}</span>
+                    {i.situation?.settled && (
+                      <span className={`card__status ${i.situation.verdict === "out_of_control" ? "is-alarm" : ""}`}>
+                        {i.situation.verdict === "out_of_control" ? "خارج نطاق السيطرة" : "تحت السيطرة"}{i.evacuation ? " · أمر إخلاء" : ""}
+                      </span>
+                    )}
                   </span>
                 </button>
               </li>

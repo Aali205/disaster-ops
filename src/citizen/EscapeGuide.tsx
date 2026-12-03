@@ -11,7 +11,7 @@ import type { City } from "../data/city";
 import type { GuidanceDestination, Report } from "../api/contracts";
 import { requestGuidance } from "../api/client";
 import { useStore } from "../store/store";
-import { scenarioOf } from "../store/derived";
+import { closedRoadIds } from "../store/derived";
 import { MapView } from "../map/MapView";
 import { C, CLASS, FACILITY, HAZARD, fmt, fmt1 } from "../ui/theme";
 
@@ -58,11 +58,14 @@ export function EscapeGuide({ city, report }: { city: City; report: Report }) {
   }, [inc?.id, inc?.scenarioId, run]);
 
   const finished = run?.status === "finished" ? run : undefined;
+  // closures in force during the guidance window (the run's first hour; the same hour before a run)
+  const horizon = Math.min(3600, finished?.frames[finished.frames.length - 1]?.validUntilSeconds ?? 3600);
+  const closed = useStore((s) => closedRoadIds(s, inc, 0, horizon).join(","));
   const guidance = useMemo(
-    () => requestGuidance(city, live.location, live.incidentType,
-      finished && inc ? { run: finished, incidentId: inc.id, closedRoadIds: scenarioOf(city, inc)?.blockedRoads ?? [] } : undefined),
+    () => requestGuidance(city, live.location, live.incidentType, closed ? closed.split(",") : [],
+      finished && inc ? { run: finished, incidentId: inc.id } : undefined),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [city, live.location[0], live.location[1], live.incidentType, finished?.runId, inc?.id],
+    [city, live.location[0], live.location[1], live.incidentType, finished?.runId, inc?.id, closed],
   );
 
   const hz = live.incidentType === "other" ? "الحالة" : HAZARD[live.incidentType].label;

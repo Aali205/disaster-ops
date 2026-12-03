@@ -7,6 +7,7 @@
 import type { City, Road, XY } from "../../data/city";
 import { cellIndexAt, cellIndexFromId } from "../../data/city";
 import type { Assessment, Classification, FacilityAssessment, RouteResult, SimulationRun } from "../contracts";
+import { facilityStatusLabel } from "../../ui/theme";
 
 export const VEHICLE_MAX_KPH = 30;
 
@@ -80,10 +81,11 @@ export function assess(
   occupancy: Record<string, number>,
 ): Assessment {
   const flags = flagCells(city, run, from, to);
+  const closed = new Set(closedRoadIds);
   const excludedRoadIds: string[] = [];
   const reviewRoadIds: string[] = [];
   for (const r of city.roads) {
-    if (closedRoadIds.includes(r.id)) { excludedRoadIds.push(r.id); continue; }
+    if (closed.has(r.id)) { excludedRoadIds.push(r.id); continue; }
     const cells = cellsOf(city, r);
     if (cells.some((i) => flags.excluded[i])) excludedRoadIds.push(r.id);
     else if (cells.some((i) => flags.review[i])) reviewRoadIds.push(r.id);
@@ -112,7 +114,7 @@ export function assess(
     const used = occupancy[f.id] ?? f.occupancy;
     const remaining = Math.max(0, f.capacity - used);
     if (f.kind !== "station" && remaining === 0) { bump("excluded"); reasons.push("لا سعة متبقية"); }
-    if (f.status !== "open") { bump("excluded"); reasons.push(`حالة المرفق: ${f.status}`); }
+    if (f.status !== "open") { bump("excluded"); reasons.push(`حالة المرفق: ${facilityStatusLabel(f.status)}`); }
 
     const entranceRoads = city.roads.filter((r) => r.from === f.entrance || r.to === f.entrance);
     if (entranceRoads.length && entranceRoads.every((r) => excludedRoadIds.includes(r.id))) {

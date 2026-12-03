@@ -3,12 +3,20 @@
 import type { Assessment, Incident, SimulationRun } from "../api/contracts";
 import { requestAssessment } from "../api/client";
 import { placeScenario, type City, type Scenario } from "../data/city";
-import { activeRun, elapsedNow, useStore } from "./store";
+import { activeRun, closuresIn, elapsedNow, useStore } from "./store";
 
 type S = ReturnType<typeof useStore.getState>;
 
 let lastKey = "";
 let lastValue: Assessment | null = null;
+let lastCity: City | null = null;
+
+/** Roads closed during [from, to]: the incident scenario's closures plus operator closures. */
+export function closedRoadIds(s: S, inc: Incident | undefined, from: number, to: number): string[] {
+  const ids = new Set(scenarioOf(s.city, inc)?.blockedRoads ?? []);
+  for (const c of closuresIn(s.closures, from, to)) ids.add(c.roadId);
+  return [...ids].sort();
+}
 
 export function activeIncident(s: S): Incident | undefined {
   return s.incidents.find((i) => i.id === s.activeIncidentId);
@@ -25,9 +33,10 @@ export function currentAssessment(s: S): Assessment | null {
   if (!s.city || !run || run.status !== "finished") return null;
   const from = elapsedNow(s);
   const to = from + s.windowMinutes * 60;
-  const closed = scenarioOf(s.city, activeIncident(s))?.blockedRoads ?? [];
+  const closed = closedRoadIds(s, activeIncident(s), from, to);
   const key = `${run.runId}:${from}:${to}:${closed.join(",")}`;
-  if (key === lastKey && lastValue) return lastValue;
+  if (key === lastKey && lastValue && lastCity === s.city) return lastValue;
+  lastCity = s.city;
   lastKey = key;
   lastValue = requestAssessment(s.city, run, from, to, closed, {});
   return lastValue;

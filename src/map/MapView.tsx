@@ -9,11 +9,12 @@
 
 import { useEffect, useRef } from "react";
 import type { City, XY } from "../data/city";
-import { useStore, activeRun, elapsedNow, taskProgress, isActiveTask } from "../store/store";
+import { useStore, activeRun, closuresIn, elapsedNow, taskProgress, isActiveTask } from "../store/store";
+import { phaseOf } from "../ops/verification";
 import { activeIncident, currentAssessment, scenarioOf } from "../store/derived";
 import { pointAlong } from "../api/mock/assessment";
 import { windVector } from "../api/mock/engines";
-import { C, CLASS, DAMAGE, HAZARD, LAND_TINT, SPECIALTY } from "../ui/theme";
+import { C, CLASS, DAMAGE, FACILITY_STATUS, HAZARD, LAND_TINT, SPECIALTY } from "../ui/theme";
 import { contours, hillshade, type ContourSet } from "./terrain";
 import type { Guidance, SimulationRun } from "../api/contracts";
 
@@ -46,6 +47,9 @@ export function MapView({ city, mode, picked, onPick, guide, focus = "shelter" }
   guideRef.current = guide;
   const focusRef = useRef(focus);
   focusRef.current = focus;
+  // facility status and capacity change while the map stays open; geometry does not
+  const cityRef = useRef(city);
+  cityRef.current = city;
 
   useEffect(() => {
     const el = wrap.current!, base = baseCv.current!, live = liveCv.current!, wind = windCv.current!;
@@ -406,6 +410,31 @@ export function MapView({ city, mode, picked, onPick, guide, focus = "shelter" }
 
       const elapsed = mode === "ops" ? elapsedNow(s) : 0;
 
+      // the selected road
+      if (mode === "ops" && s.selection?.kind === "road") {
+        const r = city.roads.find((x) => x.id === s.selection!.id);
+        if (r) {
+          ctx.beginPath();
+          r.path.forEach(([x, y], i) => { const [sx, sy] = toS(x, y); if (i) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy); });
+          ctx.lineCap = "round";
+          ctx.strokeStyle = "#fff"; ctx.lineWidth = 9; ctx.stroke();
+          ctx.strokeStyle = C.teal; ctx.lineWidth = 5; ctx.stroke();
+        }
+      }
+
+      // operator closures in force during the window: red bar across the road's middle
+      if (mode === "ops") {
+        for (const cl of closuresIn(s.closures, elapsed, elapsed + s.windowMinutes * 60)) {
+          const r = city.roads.find((x) => x.id === cl.roadId);
+          if (!r) continue;
+          const [a, b] = toS(...r.path[0]), [d, e] = toS(...r.path[r.path.length - 1]);
+          ctx.save(); ctx.translate((a + d) / 2, (b + e) / 2); ctx.rotate(Math.atan2(e - b, d - a) + Math.PI / 2);
+          ctx.fillStyle = C.excluded; ctx.fillRect(-8, -3.5, 16, 7);
+          ctx.fillStyle = "#fff"; ctx.fillRect(-5.5, -1, 11, 2);
+          ctx.restore();
+        }
+      }
+
       // routes for the active incident
       if (mode === "ops" && inc) {
         for (const t of s.tasks.filter((x) => x.incidentId === inc.id && isActiveTask(x) && x.route.status === "reachable")) {
@@ -432,13 +461,21 @@ export function MapView({ city, mode, picked, onPick, guide, focus = "shelter" }
 
       // facilities
       const classOf = new Map(assessment?.facilities.map((f) => [f.facilityId, f.classification]) ?? []);
-      for (const f of city.facilities) {
+      for (const f of cityRef.current.facilities) {
         const [sx, sy] = toS(f.x, f.y);
         const cls = classOf.get(f.id);
+        const notOpen = f.kind !== "station" && f.status !== "open" ? FACILITY_STATUS[f.status]?.color ?? C.excluded : undefined;
         const sel = s.selection?.kind === "facility" && s.selection.id === f.id;
         const gd = g && (g.shelter?.facilityId === f.id || g.hospital?.facilityId === f.id);
         if (g && !gd) ctx.globalAlpha = 0.45;
-        facilitySymbol(ctx, f.kind, sx, sy, gd ? C.teal : sel ? C.teal : cls && cls !== "not_flagged" ? CLASS[cls].color : undefined);
+        facilitySymbol(ctx, f.kind, sx, sy, gd ? C.teal : sel ? C.teal : cls && cls !== "not_flagged" ? CLASS[cls].color : notOpen);
+        if (notOpen && !g) {
+          // small status mark at the symbol's corner: a bar for closed, a half disc for limited
+          ctx.beginPath(); ctx.arc(sx + 8, sy - 8, 4.5, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
+          ctx.fillStyle = notOpen;
+          if (f.status === "closed") ctx.fillRect(sx + 5, sy - 9, 6, 2.2);
+          else { ctx.beginPath(); ctx.arc(sx + 8, sy - 8, 3.2, Math.PI / 2, Math.PI * 1.5); ctx.fill(); }
+        }
         ctx.globalAlpha = 1;
       }
 
@@ -465,6 +502,39 @@ export function MapView({ city, mode, picked, onPick, guide, focus = "shelter" }
           }
           const [sx, sy] = toS(x, y);
           unitSymbol(ctx, SPECIALTY[u.specialty].color, sx, sy, heading, moving, sel);
+        }
+      }
+
+      // verification teams on their way to a report, or on site (wall clock, demo speed)
+      if (mode === "ops") {
+        const nowMs = Date.now();
+        for (const v of s.verifications) {
+          const ph = phaseOf(v, nowMs);
+          if (ph.phase !== "en_route" && ph.phase !== "on_site") continue;
+          const pos = pointAlong(v.route.path, ph.fraction * v.route.lengthMeters);
+          if (ph.phase === "en_route") {
+            // the part still ahead, dashed
+            ctx.beginPath();
+            const [px, py] = toS(...pos.p); ctx.moveTo(px, py);
+            let acc = 0;
+            for (let k = 0; k + 1 < v.route.path.length; k++) {
+              const [x1, y1] = v.route.path[k], [x2, y2] = v.route.path[k + 1];
+              acc += Math.hypot(x2 - x1, y2 - y1);
+              if (acc > ph.fraction * v.route.lengthMeters) { const [qx, qy] = toS(x2, y2); ctx.lineTo(qx, qy); }
+            }
+            ctx.setLineDash([4, 4]); ctx.strokeStyle = C.teal; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+          }
+          const [sx, sy] = toS(...pos.p);
+          ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI * 2);
+          ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = C.teal; ctx.stroke();
+          // magnifier: the team looks, it does not respond
+          ctx.beginPath(); ctx.arc(sx - 1.2, sy - 1.2, 3.4, 0, Math.PI * 2); ctx.lineWidth = 1.6; ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(sx + 1.3, sy + 1.3); ctx.lineTo(sx + 4.2, sy + 4.2); ctx.stroke();
+          if (ph.phase === "on_site" && !reduceMotion()) {
+            const k = (nowMs / 1200) % 1;
+            ctx.beginPath(); ctx.arc(sx, sy, 9 + k * 14, 0, Math.PI * 2);
+            ctx.globalAlpha = 1 - k; ctx.strokeStyle = C.teal; ctx.lineWidth = 1.5; ctx.stroke(); ctx.globalAlpha = 1;
+          }
         }
       }
 
@@ -561,7 +631,7 @@ export function MapView({ city, mode, picked, onPick, guide, focus = "shelter" }
       if (inc) { s.select({ kind: "incident", id: inc.id }); if (inc.id !== s.activeIncidentId) s.setActiveIncident(inc.id); return; }
       const rep = s.reports.find((x) => ["received", "reviewing"].includes(x.status) && near(x.location[0], x.location[1] + 13 / cam.current.scale));
       if (rep) { s.select({ kind: "report", id: rep.id }); return; }
-      const fac = city.facilities.find((f) => near(f.x, f.y, 11));
+      const fac = cityRef.current.facilities.find((f) => near(f.x, f.y, 11));
       if (fac) { s.select({ kind: "facility", id: fac.id }); return; }
       const unit = city.units.find((u) => near(u.x, u.y, 24));
       if (unit) {
@@ -584,6 +654,17 @@ export function MapView({ city, mode, picked, onPick, guide, focus = "shelter" }
         });
         if (b) { s.select({ kind: "building", id: b.id }); return; }
       }
+      let road = "", best = 7 / cam.current.scale; // 7 px
+      for (const r of city.roads) {
+        for (let k = 0; k + 1 < r.path.length; k++) {
+          const [x1, y1] = r.path[k], [x2, y2] = r.path[k + 1];
+          const dx = x2 - x1, dy = y2 - y1, L = dx * dx + dy * dy;
+          const t = L ? Math.max(0, Math.min(1, ((wx - x1) * dx + (wy - y1) * dy) / L)) : 0;
+          const d = Math.hypot(wx - (x1 + t * dx), wy - (y1 + t * dy));
+          if (d < best) { best = d; road = r.id; }
+        }
+      }
+      if (road) s.select({ kind: "road", id: road });
     }
 
     const ro = new ResizeObserver(resize);
@@ -619,7 +700,8 @@ export function MapView({ city, mode, picked, onPick, guide, focus = "shelter" }
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("keydown", onKey);
     };
-  }, [city, mode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [city.grid, city.roads, mode]);
 
   const zoom = (k: number) => (wrap.current as unknown as { __zoom?: (k: number) => void })?.__zoom?.(k);
   const fit = () => (wrap.current as unknown as { __fit?: () => void })?.__fit?.();

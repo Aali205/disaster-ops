@@ -22,6 +22,20 @@ export interface Report {
   rejectReason?: string;
   /** Account that sent the report (Madar: the report owner). Seed reports have none. */
   ownerId?: string;
+  /** UI simulation only: hidden ground truth used by the verification team. Never shown to operators. */
+  simTruth?: "real" | "false";
+}
+
+/** A verification team sent to a report (UI addition; not in Madar's backend). */
+export interface Verification {
+  id: string;
+  reportId: string;
+  teamId: string;
+  teamName: string;
+  dispatchedAt: string; // wall clock ISO; the trip runs on demo time
+  route: RouteResult;
+  status: "active" | "cancelled";
+  dispatchedBy?: string;
 }
 
 export type IncidentStatus = "new" | "confirmed" | "assigned" | "in_progress" | "contained" | "closed";
@@ -174,4 +188,29 @@ export interface Guidance {
   hospital: GuidanceDestination | null;
   advice: string[];
   notes: string[];
+}
+
+// ---------- operations state (Madar: POST /contexts/{id}/operations commands) ----------
+
+/** A road closure. Times are seconds from the run's zero (hazard onset), like Madar's closures. */
+export interface Closure {
+  id: string;
+  roadId: string;
+  origin: "operator"; // scenario closures come from the scenario template, not this list
+  reason: string;
+  status: "active" | "cancelled";
+  validFromSeconds: number;
+  /** null = no planned end */
+  validToSeconds: number | null;
+  version: number;
+  createdBy?: string; // UI: account name
+}
+
+/** Operator-set state of a hospital or shelter. Not "open" = not eligible (as in Madar). */
+export interface FacilityState {
+  status: "open" | "limited" | "closed";
+  effectiveCapacity: number;
+  occupiedCount: number;
+  reservedCount: number;
+  version: number;
 }

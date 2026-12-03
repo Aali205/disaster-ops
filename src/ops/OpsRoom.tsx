@@ -9,6 +9,7 @@ import { C, CLASS, DAMAGE, HAZARD, REPORT_STATUS, ago, clock, fmt } from "../ui/
 import { HazardIcon } from "../ui/icons";
 import { API_MODE } from "../api/client";
 import { UserMenu } from "../auth/SignIn";
+import { DEMO_REPORTS, phaseOf, useNow } from "./verification";
 import type { Layers } from "../store/store";
 
 function TopBar({ city }: { city: City }) {
@@ -34,10 +35,27 @@ function TopBar({ city }: { city: City }) {
           {API_MODE === "mock" ? "بيانات محلية، غير متصل بالخادم" : "متصل بالخادم"}
         </span>
         <a className="btn btn--ghost" href="#/citizen" target="_blank" rel="noreferrer">فتح تطبيق المواطن</a>
+        <DemoButton />
         <UserMenu />
         <button type="button" className="btn btn--ghost" onClick={() => { if (confirm("إعادة التجربة إلى بلاغاتها الأولى؟ ستُحذف البلاغات والمهام المحلية في هذا المتصفح.")) resetDemo(); }}>إعادة التجربة</button>
       </div>
     </header>
+  );
+}
+
+/** Sends the five presentation reports one at a time, in random order. */
+function DemoButton() {
+  const sent = useStore((s) => s.demoSent.length);
+  const sendDemoReport = useStore((s) => s.sendDemoReport);
+  const select = useStore((s) => s.select);
+  const total = DEMO_REPORTS.length;
+  const done = sent >= total;
+  return (
+    <button type="button" className="btn btn--ghost" disabled={done}
+      title={done ? "أُرسلت البلاغات التجريبية كلها. «إعادة التجربة» تعيدها." : "يرسل بلاغًا تجريبيًا عشوائيًا كأنه من مواطن"}
+      onClick={() => { const r = sendDemoReport(); if (r) select({ kind: "report", id: r.id }); }}>
+      {done ? "أُرسلت البلاغات التجريبية" : `بلاغ تجريبي (${fmt(sent + 1)} من ${fmt(total)})`}
+    </button>
   );
 }
 
@@ -48,6 +66,17 @@ function Queue() {
   const activeId = useStore((s) => s.activeIncidentId);
   const { select, setActiveIncident } = useStore.getState();
   const pending = reports.filter((r) => r.status === "received" || r.status === "reviewing");
+  const verifications = useStore((s) => s.verifications);
+  const live = verifications.filter((v) => v.status === "active" && pending.some((r) => r.id === v.reportId));
+  const now = useNow(1000, live.length > 0);
+  const verifyNote = (id: string) => {
+    const v = live.find((x) => x.reportId === id);
+    if (!v) return "";
+    const p = phaseOf(v, now);
+    return p.phase === "en_route" ? ` · ${v.teamName} في الطريق (${fmt(p.secondsLeft)} ث)`
+      : p.phase === "on_site" ? ` · ${v.teamName} في الموقع`
+      : " · وصل تقرير التحقق";
+  };
   const open = incidents.filter((i) => i.status !== "closed");
   const closed = incidents.filter((i) => i.status === "closed");
 
@@ -70,7 +99,7 @@ function Queue() {
                       <span className="card__time">{ago(r.receivedAt)}</span>
                     </span>
                     <span className="card__text">{r.description}</span>
-                    <span className="card__status">{REPORT_STATUS[r.status]}{r.estimatedInjured ? ` · ${fmt(r.estimatedInjured)} مصاب تقديريًا` : ""}</span>
+                    <span className={`card__status ${verifyNote(r.id).includes("تقرير") ? "is-new" : ""}`}>{REPORT_STATUS[r.status]}{r.estimatedInjured ? ` · ${fmt(r.estimatedInjured)} مصاب تقديريًا` : ""}{verifyNote(r.id)}</span>
                   </span>
                 </button>
               </li>

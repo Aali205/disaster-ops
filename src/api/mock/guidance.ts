@@ -16,6 +16,7 @@
 import type { City, HazardType, Road, RoadNode, XY } from "../../data/city";
 import type { Classification, Guidance, GuidanceDestination, SimulationRun } from "../contracts";
 import { assess } from "./assessment";
+import { facilityStatusLabel } from "../../ui/theme";
 
 const WALK_KPH = 5;
 const MODEL_WINDOW_SECONDS = 3600;
@@ -85,7 +86,9 @@ export function guide(
   city: City,
   origin: XY,
   hazard: HazardType | "other",
-  linked?: { run: SimulationRun; incidentId: string; closedRoadIds: string[] },
+  /** Roads closed by the scenario or by operators during the guidance window. */
+  closedRoadIds: string[],
+  linked?: { run: SimulationRun; incidentId: string },
 ): Guidance {
   const notes: string[] = [];
   let excludedRoadIds: string[], reviewRoadIds: string[];
@@ -95,7 +98,7 @@ export function guide(
   if (linked && linked.run.status === "finished") {
     const run = linked.run;
     const horizon = Math.min(MODEL_WINDOW_SECONDS, run.frames[run.frames.length - 1]?.validUntilSeconds ?? 0);
-    const a = assess(city, run, 0, horizon, linked.closedRoadIds, {});
+    const a = assess(city, run, 0, horizon, closedRoadIds, {});
     excludedRoadIds = a.excludedRoadIds;
     reviewRoadIds = a.reviewRoadIds;
     for (const f of a.facilities) facilityClass.set(f.facilityId, { cls: f.classification, reasons: f.reasons.filter((r) => !r.includes("ليس تأكيدًا")), remaining: f.remainingCapacity });
@@ -104,7 +107,9 @@ export function guide(
     const [ex, rv] = BUFFER[hazard];
     zone = { center: origin, excludedRadius: ex, reviewRadius: rv };
     excludedRoadIds = []; reviewRoadIds = [];
+    const closed = new Set(closedRoadIds);
     for (const r of city.roads) {
+      if (closed.has(r.id)) { excludedRoadIds.push(r.id); continue; }
       const d = distToPath(origin, r.path);
       if (d <= ex) excludedRoadIds.push(r.id); else if (d <= rv) reviewRoadIds.push(r.id);
     }
@@ -130,7 +135,7 @@ export function guide(
         const fc = facilityClass.get(f.id) ?? { cls: "not_flagged" as Classification, reasons: [], remaining: Math.max(0, f.capacity - f.occupancy) };
         let cls = fc.cls;
         const reasons = [...fc.reasons];
-        if (f.status !== "open") { cls = "excluded"; reasons.push(`حالة المرفق: ${f.status}`); }
+        if (f.status !== "open") { cls = "excluded"; reasons.push(`حالة المرفق: ${facilityStatusLabel(f.status)}`); }
         if (fc.remaining === 0) { cls = "excluded"; reasons.push("لا سعة متبقية"); }
         return { f, cls, reasons, remaining: fc.remaining, c: cost.get(f.entrance) ?? Infinity };
       })

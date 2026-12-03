@@ -66,6 +66,14 @@ export const FACILITY: Record<FacilityKind, { label: string; unit: string }> = {
   station: { label: "مركز استجابة", unit: "وحدة" },
 };
 
+/** Facility operating status (Madar: open / limited / closed; anything but open is not eligible). */
+export const FACILITY_STATUS: Record<string, { label: string; color: string }> = {
+  open: { label: "مفتوح", color: "#2F7D4F" },
+  limited: { label: "يعمل جزئيًا", color: "#C98A0B" },
+  closed: { label: "مغلق", color: "#B3261E" },
+};
+export const facilityStatusLabel = (s: string) => FACILITY_STATUS[s]?.label ?? s;
+
 export const CLASS: Record<Classification, { label: string; color: string; hint: string }> = {
   not_flagged: { label: "غير معلَّم", color: C.notFlagged, hint: "لم يُرصد تأثر ضمن النافذة، وهذا لا يعني أنه آمن" },
   review: { label: "يحتاج مراجعة", color: C.review, hint: "تأثر قريب أو غير مؤكد" },

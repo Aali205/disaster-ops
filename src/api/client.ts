@@ -83,7 +83,8 @@ export function requestRoute(
 /** Guidance for the person who sent a report: a way out, the nearest shelter and hospital. */
 export function requestGuidance(
   city: City, origin: XY, hazard: Parameters<typeof guide>[2],
-  linked?: Parameters<typeof guide>[3],
+  closedRoadIds: string[],
+  linked?: Parameters<typeof guide>[4],
 ): Guidance {
-  return guide(city, origin, hazard, linked);
+  return guide(city, origin, hazard, closedRoadIds, linked);
 }

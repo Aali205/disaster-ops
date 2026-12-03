@@ -1,0 +1,187 @@
+// Citizen reporting app. The citizen gives type, location and notes only — never wind,
+// flow or fuel values (model-contracts.html §2). Status shown to them is derived from the
+// report, its incident and that incident's tasks.
+
+import { useEffect, useState } from "react";
+import type { City, HazardType, XY } from "../data/city";
+import type { Report } from "../api/contracts";
+import { useStore, isActiveTask } from "../store/store";
+import { MapView } from "../map/MapView";
+import { HAZARD, ago, fmt } from "../ui/theme";
+import { HazardIcon } from "../ui/icons";
+import { EscapeGuide } from "./EscapeGuide";
+
+const MINE_KEY = "disaster-ops/my-reports";
+type Kind = HazardType | "other";
+const KINDS: Array<{ k: Kind; label: string; hint: string }> = [
+  { k: "fire", label: "حريق", hint: "نار أو دخان" },
+  { k: "flood", label: "فيضان", hint: "ماء يغمر طريقًا أو مبنى" },
+  { k: "earthquake", label: "زلزال", hint: "اهتزاز أو مبنى متضرر" },
+  { k: "chemical", label: "رائحة أو مادة غريبة", hint: "تدريب على المتتبع الافتراضي" },
+  { k: "other", label: "حالة أخرى", hint: "صفها في الملاحظات" },
+];
+
+function useMine(): [string[], (id: string) => void] {
+  const [ids, setIds] = useState<string[]>(() => JSON.parse(localStorage.getItem(MINE_KEY) || "[]"));
+  const add = (id: string) => {
+    const next = [id, ...ids];
+    setIds(next);
+    localStorage.setItem(MINE_KEY, JSON.stringify(next));
+  };
+  return [ids, add];
+}
+
+function citizenSteps(r: Report) {
+  const s = useStore.getState();
+  const inc = r.incidentId ? s.incidents.find((i) => i.id === r.incidentId) : undefined;
+  const tasks = inc ? s.tasks.filter((t) => t.incidentId === inc.id) : [];
+  const sent = tasks.some((t) => isActiveTask(t) || t.status === "completed");
+  return [
+    { label: "استُلم البلاغ", done: true },
+    { label: "قيد التحقق", done: r.status !== "received" },
+    { label: r.status === "rejected" ? "لم يُعتمد البلاغ" : "تأكدت الحادثة", done: r.status === "confirmed" || r.status === "merged" || r.status === "rejected", bad: r.status === "rejected" },
+    { label: "أُرسل فريق استجابة", done: sent },
+    { label: "أُغلقت الحادثة", done: inc?.status === "closed" },
+  ];
+}
+
+function Track({ r, city }: { r: Report; city: City }) {
+  const [open, setOpen] = useState(false);
+  useStore((s) => s.tasks); // re-render on task / incident changes
+  useStore((s) => s.incidents);
+  const steps = citizenSteps(r);
+  return (
+    <article className="track">
+      <header>
+        <span className="track__icon" style={{ color: r.incidentType === "other" ? "#56656C" : HAZARD[r.incidentType].color }}><HazardIcon type={r.incidentType} size={20} /></span>
+        <div>
+          <p className="track__code">رقم التتبع <bdi>{r.trackingCode}</bdi></p>
+          <p className="track__when">{ago(r.receivedAt)}</p>
+        </div>
+      </header>
+      <ol className="track__steps">
+        {steps.map((s) => <li key={s.label} className={`${s.done ? "is-done" : ""} ${s.bad ? "is-bad" : ""}`}>{s.label}</li>)}
+      </ol>
+      {r.status === "rejected" && r.rejectReason && <p className="track__note">السبب: {r.rejectReason}</p>}
+      {r.status !== "rejected" && (
+        <>
+          <button type="button" className="btn btn--ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? "إخفاء طريق الابتعاد" : "طريق الابتعاد وأقرب مشفى وملجأ"}
+          </button>
+          {open && <EscapeGuide city={city} report={r} />}
+        </>
+      )}
+    </article>
+  );
+}
+
+export function CitizenApp({ city }: { city: City }) {
+  const reports = useStore((s) => s.reports);
+  const submitReport = useStore((s) => s.submitReport);
+  const [mine, addMine] = useMine();
+  const [view, setView] = useState<"new" | "mine">("new");
+  const [kind, setKind] = useState<Kind | null>(null);
+  const [where, setWhere] = useState<XY | null>(null);
+  const [notes, setNotes] = useState("");
+  const [injured, setInjured] = useState(0);
+  const [sent, setSent] = useState<Report | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => { document.title = "الإبلاغ عن حادثة — مدينة التدريب الافتراضية"; }, []);
+
+  const send = () => {
+    if (!kind) { setError("اختر نوع الحالة أولًا."); return; }
+    if (!where) { setError("حدد موقع الحالة على الخريطة."); return; }
+    setError("");
+    const r = submitReport({ incidentType: kind, location: where, description: notes.trim(), estimatedInjured: injured });
+    addMine(r.id);
+    setSent(r);
+    setKind(null); setWhere(null); setNotes(""); setInjured(0);
+  };
+
+  const my = mine.map((id) => reports.find((r) => r.id === id)).filter(Boolean) as Report[];
+
+  return (
+    <div className="citizen">
+      <div className="phone">
+        <header className="citizen__top">
+          <h1>الإبلاغ عن حالة طارئة</h1>
+          <p className="citizen__synthetic">محاكاة أكاديمية — بيانات افتراضية. هذه المنصة لا تستقبل بلاغات طوارئ حقيقية.</p>
+          <nav className="tabs" aria-label="أقسام التطبيق">
+            <button type="button" aria-pressed={view === "new"} onClick={() => setView("new")}>بلاغ جديد</button>
+            <button type="button" aria-pressed={view === "mine"} onClick={() => setView("mine")}>بلاغاتي {my.length ? `(${fmt(my.length)})` : ""}</button>
+          </nav>
+        </header>
+
+        {view === "new" && sent && (
+          <section className="sent" aria-live="polite">
+            <p className="sent__ok">وصل بلاغك إلى غرفة العمليات.</p>
+            <p className="sent__code">رقم التتبع <bdi>{sent.trackingCode}</bdi></p>
+            <p>احتفظ بالرقم لمتابعة حالة البلاغ. ستراجع غرفة العمليات البلاغ قبل إرسال أي فريق.</p>
+            <EscapeGuide city={city} report={sent} />
+            <div className="sent__actions">
+              <button type="button" className="btn btn--primary" onClick={() => { setSent(null); setView("mine"); }}>متابعة البلاغ</button>
+              <button type="button" className="btn btn--ghost" onClick={() => setSent(null)}>إرسال بلاغ آخر</button>
+            </div>
+          </section>
+        )}
+
+        {view === "new" && !sent && (
+          <form className="report-form" onSubmit={(e) => { e.preventDefault(); send(); }}>
+            <fieldset>
+              <legend>ما الذي يحدث؟</legend>
+              <div className="kinds">
+                {KINDS.map(({ k, label, hint }) => (
+                  <label key={k} className={`kind ${kind === k ? "is-on" : ""}`} style={{ ["--hz" as string]: k === "other" ? "#56656C" : HAZARD[k].color }}>
+                    <input type="radio" name="kind" value={k} checked={kind === k} onChange={() => setKind(k)} />
+                    <span className="kind__icon"><HazardIcon type={k} size={24} /></span>
+                    <span className="kind__label">{label}</span>
+                    <span className="kind__hint">{hint}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend>أين؟</legend>
+              <p className="hint">انقر على الخريطة لتحديد الموقع. اسحب للتحريك، وكبّر بالزرين أو بـ Ctrl مع العجلة.</p>
+              <div className="pick-map">
+                <MapView city={city} mode="pick" picked={where} onPick={setWhere} />
+              </div>
+              <p className="hint">{where ? `الموقع المحدد: ${fmt(where[0])}، ${fmt(where[1])} م من الركن الجنوبي الغربي` : "لم يُحدد موقع بعد."}</p>
+            </fieldset>
+
+            <fieldset>
+              <legend>تفاصيل تساعد الفريق</legend>
+              <label htmlFor="notes" className="sr-only">ملاحظات</label>
+              <textarea id="notes" rows={3} maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="ماذا ترى؟ هل هناك أشخاص محاصرون؟" />
+              <div className="stepper-input">
+                <span id="inj-l">عدد المصابين التقريبي</span>
+                <div role="group" aria-labelledby="inj-l">
+                  <button type="button" onClick={() => setInjured(Math.max(0, injured - 1))} aria-label="إنقاص">−</button>
+                  <output aria-live="polite">{fmt(injured)}</output>
+                  <button type="button" onClick={() => setInjured(Math.min(99, injured + 1))} aria-label="زيادة">+</button>
+                </div>
+              </div>
+            </fieldset>
+
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <button type="submit" className="btn btn--primary btn--block">إرسال البلاغ</button>
+          </form>
+        )}
+
+        {view === "mine" && (
+          <section className="mine">
+            {my.length === 0 && <p className="hint">لم ترسل أي بلاغ من هذا الجهاز بعد.</p>}
+            {my.map((r) => <Track key={r.id} r={r} city={city} />)}
+          </section>
+        )}
+      </div>
+      <aside className="citizen__side">
+        <h2>تجربة العرض</h2>
+        <p>افتح غرفة العمليات في نافذة أخرى، ثم أرسل بلاغًا من هنا: يظهر فورًا في قائمة البلاغات. عند تأكيده وإسناد وحدة، تتغير حالته هنا.</p>
+        <a className="btn btn--ghost" href="#/ops" target="_blank" rel="noreferrer">فتح غرفة العمليات</a>
+      </aside>
+    </div>
+  );
+}

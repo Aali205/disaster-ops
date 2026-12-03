@@ -1,0 +1,48 @@
+# Disaster platform: frontend
+
+Frontend for the university disaster-management and simulation platform: an operations room and a
+citizen reporting app, in Arabic (RTL), on the synthetic 6 × 6 km training city.
+
+> محاكاة أكاديمية — بيانات افتراضية. Not for real emergencies.
+
+## Run
+
+```sh
+npm install
+npm run dev          # http://localhost:5173  (#/ops = operations room, #/citizen = citizen app)
+npm run build
+```
+
+Open `#/citizen` in a second tab: a report sent there appears in the operations room straight away
+(tabs sync through localStorage). Confirming it, running a simulation and assigning a unit changes
+the status the citizen sees.
+
+## What is real and what is a stand-in
+
+| Part | Status |
+|---|---|
+| City data (roads, buildings, terrain, facilities, units, scenarios) | Real package data, converted to local metres by `tools/build-city-data.mjs` |
+| Hazard results (fire, flood, earthquake, chemical tracer) | **Stand-in engines in the browser** (`src/api/mock/engines.ts`, model version `ui-standin-0.1`). Same output contract as the backend, labelled in the UI. Replace with the API. |
+| Road/facility assessment and routing | Stand-in following model-contracts §8 (`src/api/mock/assessment.ts`) |
+| Reports, incidents, tasks | Local state (`src/store/store.ts`) until the API is connected |
+| Citizen guidance (way out, nearest shelter and hospital, flagged roads) | Stand-in (`src/api/mock/guidance.ts`): a buffer around the reported point until the incident has a finished run, then that run's assessment over its first hour. Walking routes; flagged roads cost more instead of being removed, because the person may already be inside. Needs a backend endpoint later. |
+
+## Connecting Haidar's backend
+
+1. Copy `.env.example` to `.env.local`, set `VITE_API_MODE=http` and `VITE_API_BASE_URL`.
+   Keys go only in `.env.local` (git-ignored), never in code or chat.
+2. Fill `src/api/http.ts` and the `http` branches in `src/api/client.ts`, mapping responses onto
+   `src/api/contracts.ts`. The screens only use those types, so they do not change.
+
+## Project rules the UI keeps
+
+- Never shows "safe": `not_flagged` is labelled as "not flagged", with that caveat.
+- Hazard cells are drawn at their real 100 m resolution (no smoothing into false detail).
+- No route → "unreachable" with the reason, never a straight line.
+- Wind is "from"; the compass arrow points where it blows to.
+- No real basemap under the fictional roads.
+
+## Token usage
+
+`node tools/token-counter.mjs` sums Claude's token usage for this project from the session
+transcripts listed in `tools/token-sessions.json` (add new session ids there).

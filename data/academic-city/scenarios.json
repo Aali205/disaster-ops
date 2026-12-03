@@ -1,0 +1,200 @@
+[
+  {
+    "id": "scenario-residential",
+    "isSynthetic": true,
+    "source": "procedural-academic",
+    "nameAr": "حريق سكني افتراضي",
+    "incidentType": "fire",
+    "localXY": [
+      2250,
+      2250
+    ],
+    "coordinates": [
+      36.26192738,
+      33.50823798
+    ],
+    "landcoverId": "land-4-4",
+    "parameterSchemaVersion": 1,
+    "parameters": {
+      "weather": {
+        "windSpeedMetersPerSecond": 3,
+        "windFromDegrees": 270,
+        "humidityPercent": 35
+      },
+      "initialFireRadiusMeters": 15,
+      "spreadCalibration": "academic-uncalibrated"
+    },
+    "blockedRoadIds": [
+      "road-h-4-4",
+      "road-v-5-4"
+    ],
+    "simulationDurationSeconds": 1800,
+    "timeStepSeconds": 30
+  },
+  {
+    "id": "scenario-woodland",
+    "isSynthetic": true,
+    "source": "procedural-academic",
+    "nameAr": "حريق مساحة مشجرة افتراضي",
+    "incidentType": "fire",
+    "localXY": [
+      4750,
+      4750
+    ],
+    "coordinates": [
+      36.28883612,
+      33.53077804
+    ],
+    "landcoverId": "land-9-9",
+    "parameterSchemaVersion": 1,
+    "parameters": {
+      "weather": {
+        "windSpeedMetersPerSecond": 6,
+        "windFromDegrees": 225,
+        "humidityPercent": 35
+      },
+      "initialFireRadiusMeters": 15,
+      "spreadCalibration": "academic-uncalibrated"
+    },
+    "blockedRoadIds": [
+      "road-h-9-9",
+      "road-v-9-9",
+      "road-h-9-10"
+    ],
+    "simulationDurationSeconds": 1800,
+    "timeStepSeconds": 30
+  },
+  {
+    "id": "scenario-industrial",
+    "isSynthetic": true,
+    "source": "procedural-academic",
+    "nameAr": "حريق صناعي افتراضي",
+    "incidentType": "fire",
+    "localXY": [
+      750,
+      4750
+    ],
+    "coordinates": [
+      36.24578213,
+      33.53077804
+    ],
+    "landcoverId": "land-1-9",
+    "parameterSchemaVersion": 1,
+    "parameters": {
+      "weather": {
+        "windSpeedMetersPerSecond": 2,
+        "windFromDegrees": 90,
+        "humidityPercent": 35
+      },
+      "initialFireRadiusMeters": 15,
+      "spreadCalibration": "academic-uncalibrated"
+    },
+    "blockedRoadIds": [],
+    "simulationDurationSeconds": 1800,
+    "timeStepSeconds": 30
+  },
+  {
+    "id": "scenario-earthquake",
+    "nameAr": "زلزال افتراضي — تقييم الضرر والاستجابة",
+    "isSynthetic": true,
+    "source": "procedural-academic",
+    "parameterSchemaVersion": 1,
+    "localXY": [
+      2750,
+      2750
+    ],
+    "coordinates": [
+      36.26730913,
+      33.51274599
+    ],
+    "landcoverId": "land-5-5",
+    "blockedRoadIds": [],
+    "simulationDurationSeconds": 3600,
+    "timeStepSeconds": 30,
+    "incidentType": "earthquake",
+    "parameters": {
+      "referenceShakingIntensity": 7,
+      "intensityScale": "EMS-98",
+      "shakingDurationSeconds": 30,
+      "damageModel": "academic-vulnerability",
+      "aftershocksIncluded": false
+    }
+  },
+  {
+    "id": "scenario-flood",
+    "nameAr": "فيضان افتراضي — مجرى التدريب",
+    "isSynthetic": true,
+    "source": "procedural-academic",
+    "parameterSchemaVersion": 1,
+    "localXY": [
+      2950,
+      5250
+    ],
+    "coordinates": [
+      36.26946183,
+      33.53528605
+    ],
+    "landcoverId": "land-5-10",
+    "blockedRoadIds": [],
+    "simulationDurationSeconds": 3600,
+    "timeStepSeconds": 30,
+    "incidentType": "flood",
+    "parameters": {
+      "watercourseId": "watercourse-training-channel",
+      "rainfallMillimetersPerHour": 35,
+      "rainfallDurationSeconds": 1800,
+      "inflowHydrograph": [
+        {
+          "elapsedSeconds": 0,
+          "cubicMetersPerSecond": 10
+        },
+        {
+          "elapsedSeconds": 900,
+          "cubicMetersPerSecond": 90
+        },
+        {
+          "elapsedSeconds": 1800,
+          "cubicMetersPerSecond": 120
+        },
+        {
+          "elapsedSeconds": 3600,
+          "cubicMetersPerSecond": 20
+        }
+      ],
+      "initialWaterDepthMeters": 0.3,
+      "boundaryCondition": "open-south"
+    }
+  },
+  {
+    "id": "scenario-chemical",
+    "nameAr": "تلوث كيميائي افتراضي — تدريب الاستجابة",
+    "isSynthetic": true,
+    "source": "procedural-academic",
+    "parameterSchemaVersion": 1,
+    "localXY": [
+      1250,
+      4750
+    ],
+    "coordinates": [
+      36.25116388,
+      33.53077804
+    ],
+    "landcoverId": "land-2-9",
+    "blockedRoadIds": [],
+    "simulationDurationSeconds": 3600,
+    "timeStepSeconds": 30,
+    "incidentType": "chemical",
+    "parameters": {
+      "weather": {
+        "windSpeedMetersPerSecond": 3,
+        "windFromDegrees": 270,
+        "humidityPercent": 40
+      },
+      "substanceProfile": "fictional-passive-tracer",
+      "sourceStrengthRelative": 0.5,
+      "releaseDurationSeconds": 300,
+      "dispersionClass": "academic-neutral",
+      "concentrationUnit": "relative-index"
+    }
+  }
+]

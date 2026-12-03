@@ -1,0 +1,16 @@
+{
+  "id": "academic-city",
+  "nameAr": "مدينة التدريب الافتراضية",
+  "seed": 641209,
+  "widthMeters": 6000,
+  "heightMeters": 6000,
+  "roadSpacingMeters": 500,
+  "cellSizeMeters": 100,
+  "geographicAnchor": {
+    "latitude": 33.515,
+    "longitude": 36.27
+  },
+  "isSynthetic": true,
+  "source": "procedural-academic",
+  "warningAr": "بيانات افتراضية بالكامل للدراسة، لا تمثل شوارع دمشق أو منشآتها ولا تصلح لتوجيه الطوارئ الحقيقية."
+}

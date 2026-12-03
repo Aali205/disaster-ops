@@ -1,0 +1,32 @@
+{
+  "passed": true,
+  "counts": {
+    "boundary": 1,
+    "nodes": 169,
+    "roads": 312,
+    "landcover": 144,
+    "buildings": 1904,
+    "hospitals": 4,
+    "shelters": 6,
+    "stations": 3,
+    "units": 15,
+    "fuel-grid": 3600,
+    "terrain-grid": 3600,
+    "watercourses": 1
+  },
+  "checks": [
+    "Unique IDs and explicit synthetic provenance",
+    "Finite geographic coordinates and closed polygon rings",
+    "Road endpoints reference existing nodes and match their coordinates",
+    "All baseline nodes are connected",
+    "Facilities have valid road access links and occupancy limits",
+    "Units reference existing stations and road nodes",
+    "Complete fuel grid with bounded relative indices",
+    "Complete varied terrain, soil and hydrology inputs with valid cross-layer references",
+    "Earthquake building assumptions and context-dependent facility capabilities",
+    "Fire, earthquake, flood and fictional chemical scenario contracts checked separately",
+    "Response specialties include water rescue and hazardous-material response",
+    "Scenario closures reference roads and preserve network connectivity"
+  ],
+  "warningAr": "بيانات افتراضية بالكامل للدراسة، لا تمثل شوارع دمشق أو منشآتها ولا تصلح لتوجيه الطوارئ الحقيقية."
+}

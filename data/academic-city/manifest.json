@@ -1,0 +1,38 @@
+{
+  "datasetId": "academic-city",
+  "schemaVersion": "2.0.0",
+  "seed": 641209,
+  "isSynthetic": true,
+  "source": "procedural-academic",
+  "warningAr": "بيانات افتراضية بالكامل للدراسة، لا تمثل شوارع دمشق أو منشآتها ولا تصلح لتوجيه الطوارئ الحقيقية.",
+  "geographicAnchorIsPlacementOnly": true,
+  "localCoordinateSystem": "meters from southwest corner; x east, y north",
+  "geographicCoordinateSystem": "EPSG:4326; longitude then latitude; approximate local transform",
+  "windConvention": "meteorological direction FROM, clockwise degrees from north",
+  "timeConvention": "simulation elapsed seconds; no wall clock",
+  "incidentTypes": [
+    "fire",
+    "earthquake",
+    "flood",
+    "chemical"
+  ],
+  "elevationConvention": "synthetic meters above an arbitrary local datum, not sea level",
+  "chemicalConvention": "fictional passive tracer; relative index only, no real agent or toxicity data",
+  "modelStatus": "Inputs only; no hazard model, damage prediction, live routing or operational validation implemented",
+  "hashes": {
+    "boundary.geojson": "03e8d65dc24a8aa3bb5d79b90acd47f3efb2dc674ad1b437d67ad4480f72f623",
+    "nodes.geojson": "28b7c35da0410dfc949473d745beb2fb592fe8eb17a1df918415c6e3a8a51c67",
+    "roads.geojson": "078a72c2f9a55d3dc86899dbcd05797d6d099eb28c3fc1fbeb0e4d254327902e",
+    "landcover.geojson": "321540b7560f3870ea4aad426fcbb1f19ad458a2e855d9f49d9e7754308d0963",
+    "buildings.geojson": "d24d23ed5cd7f002792bbd7965ac49ec539a47cc4eb0ab2071a40e245cba926a",
+    "hospitals.geojson": "77ef47a4ea3b23989cb887988ef6c0c1e5131972fa0a327b7cc178e05ba5da6c",
+    "shelters.geojson": "04890182ad38a6f45aaee863c32c7fa2a5c959288a276c953b2d9b6e10f2a86e",
+    "stations.geojson": "e85a1a31cdb4d590a06b3fd8497fd0552d1e18c28135e74b297a811bd01fd841",
+    "units.geojson": "2b7e2d3173f6de54729a211ba5fa505ce4bc3998539f303f4d98c597aaafdc80",
+    "fuel-grid.geojson": "a1074c7b85924cdafdc643f6f3370a99879cfc984f0a101816e4e955a1b759d7",
+    "terrain-grid.geojson": "74ec42a1636e5d96379b8c977489b142cb6cdcd8b69628a5eefcd83564023a2f",
+    "watercourses.geojson": "6fa1280ea76569a70f11c5a51034e22624dd710268eb41bd94e56367744d1c05",
+    "scenarios.json": "d70f831e41e6299f8c279c5e202e2853912fa931bfa1749e3f2cc284350838a8",
+    "config.json": "e67e89a0648d663d8d9e0ac20fb4269af818d6588b3ecda8ec0a15378d3a8724"
+  }
+}

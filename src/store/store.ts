@@ -11,6 +11,7 @@ import { HAZARD, INCIDENT_STATUS, SPECIALTY, SPECIALTY_FOR, fmt } from "../ui/th
 import { ROMAN, seismicReading } from "../ops/seismic";
 import { useSession } from "../auth/session";
 import { requestRoute, requestRun } from "../api/client";
+import { changed as syncChanged, startSync } from "./sync";
 
 const STORAGE_KEY = "disaster-ops/v1";
 export const CONTEXT_ID = "ctx-training-1";
@@ -28,7 +29,7 @@ export interface Layers {
   assessment: boolean;
 }
 
-interface Persisted {
+export interface Persisted {
   reports: Report[]; incidents: Incident[]; tasks: Task[];
   closures: Closure[];
   facilityStates: Record<string, FacilityState>;
@@ -150,10 +151,13 @@ function releaseClosedTasks(p: Persisted): Persisted {
   return changed ? { ...p, tasks } : p;
 }
 
+const normalise = (p: Partial<Persisted>): Persisted =>
+  releaseClosedTasks({ reports: [], incidents: [], tasks: [], closures: [], facilityStates: {}, verifications: [], aidUnits: [], log: [], ...p });
+
 function load(): Persisted {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return releaseClosedTasks({ closures: [], facilityStates: {}, verifications: [], aidUnits: [], log: [], ...JSON.parse(raw) });
+    if (raw) return normalise(JSON.parse(raw));
   } catch { /* fall through to seed */ }
   return seedData();
 }
@@ -674,8 +678,9 @@ export function closuresIn(closures: Closure[], from: number, to: number): Closu
   });
 }
 
-// ---- persistence + cross-tab sync ----
-let writing = false;
+// ---- persistence, cross-tab sync and (when configured) cross-device sync ----
+let writing = false;     // taking in another tab's state: nothing to save or send
+let fromRemote = false;  // taking in the shared room's state: save it here, do not send it back
 useStore.subscribe((s, prev) => {
   if (s.reports === prev.reports && s.incidents === prev.incidents && s.tasks === prev.tasks &&
       s.closures === prev.closures && s.facilityStates === prev.facilityStates &&
@@ -686,21 +691,29 @@ useStore.subscribe((s, prev) => {
     // write the cleaned tasks instead; this listener runs again for them
     if (fixed !== s) { useStore.setState({ tasks: fixed.tasks }); return; }
   }
-  const data: Persisted = {
-    reports: s.reports, incidents: s.incidents, tasks: s.tasks, closures: s.closures, facilityStates: s.facilityStates,
-    verifications: s.verifications, aidUnits: s.aidUnits, log: s.log,
-  };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted(s)));
+  if (!fromRemote) syncChanged();
 });
-window.addEventListener("storage", (e) => {
-  if (e.key !== STORAGE_KEY || !e.newValue) return;
-  writing = true;
-  const data = releaseClosedTasks({ closures: [], facilityStates: {}, verifications: [], aidUnits: [], log: [], ...JSON.parse(e.newValue) } as Persisted);
+const persisted = (s: State): Persisted => ({
+  reports: s.reports, incidents: s.incidents, tasks: s.tasks, closures: s.closures, facilityStates: s.facilityStates,
+  verifications: s.verifications, aidUnits: s.aidUnits, log: s.log,
+});
+function adopt(data: Persisted) {
   const base = useStore.getState().baseCity;
   // keep run ids that this tab already computed
   const runIds = new Map(useStore.getState().incidents.map((i) => [i.id, i.runId]));
   useStore.setState({ ...data, city: base && withFacilityStates(base, data.facilityStates, data.aidUnits), incidents: data.incidents.map((i) => ({ ...i, runId: i.runId ?? runIds.get(i.id) ?? null })) });
+}
+window.addEventListener("storage", (e) => {
+  if (e.key !== STORAGE_KEY || !e.newValue) return;
+  writing = true;
+  adopt(normalise(JSON.parse(e.newValue)));
   writing = false;
+});
+startSync({
+  read: () => persisted(useStore.getState()),
+  apply: (p) => { fromRemote = true; try { adopt(p); } finally { fromRemote = false; } },
+  normalise,
 });
 
 // ---- derived helpers ----

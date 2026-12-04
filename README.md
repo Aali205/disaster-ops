@@ -17,6 +17,9 @@ Open `#/citizen` in a second tab: a report sent there appears in the operations 
 (tabs sync through localStorage). Confirming it, running a simulation and assigning a unit changes
 the status the citizen sees.
 
+Tabs of one browser share data through localStorage. To share it between devices (a phone and a
+laptop), turn on the Supabase sync: see [docs/realtime-sync.md](docs/realtime-sync.md).
+
 ## What is real and what is a stand-in
 
 | Part | Status |

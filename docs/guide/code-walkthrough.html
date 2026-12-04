@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>شرح كود منصة الكوارث</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Noto+Kufi+Arabic:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm engineering handbook for a student team, plain Arabic, every claim tied to a file.
+   IDEA: the project's own survey-sheet look: teal field, map-like diagram of how the parts talk.
+   PICTURE: the architecture drawn as a sheet: screens, the central store, and where data goes.
+   COLOUR and TYPE: Haidar's teal #125D66 leads, white ground, fire red as the one accent;
+                    Noto Kufi Arabic for titles and IBM Plex Sans Arabic for text, the app's own fonts.
+   LAYOUT: teal opening band with the diagram, one reading column, tables and Q&A below. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0f1819);--ink:light-dark(#14201f,#e4eded);--muted:light-dark(#566765,#9db0ae);
+  --teal:light-dark(#125D66,#5fb3bb);--band:light-dark(#125D66,#0d3a40);--wash:light-dark(#eaf3f3,#15282a);
+  --line:light-dark(#d3e1e0,#27393b);--fire:light-dark(#b8391f,#ff8a70);--code:light-dark(#f3f7f7,#132224)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.85 "IBM Plex Sans Arabic",Tahoma,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Noto Kufi Arabic","IBM Plex Sans Arabic",sans-serif;line-height:1.35;text-wrap:balance;margin:0}
+h1{font-size:clamp(30px,4.4vw,46px)}h2{font-size:clamp(24px,3vw,32px);margin-block:0 14px}h3{font-size:19px}
+p{margin:0 0 14px}a{color:var(--teal)}
+code,pre{font-family:"IBM Plex Mono",Consolas,monospace;font-size:14px;direction:ltr;unicode-bidi:isolate}
+code{background:var(--code);padding:1px 6px;border-radius:4px;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:8px 0 14px;text-align:left;line-height:1.6;overflow-x:auto}
+pre code{background:none;padding:0}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1040px;margin-inline:auto}
+.read{max-width:760px}
+header.band{background:var(--band);color:#fff}
+header .lead{font-size:18px;max-width:62ch;opacity:.93;margin-top:14px}
+header .facts{display:flex;flex-wrap:wrap;gap:8px 26px;margin:18px 0 26px;font-size:15px;opacity:.9}
+header code{background:rgba(255,255,255,.16);color:#fff}
+header .facts b{font-family:"Noto Kufi Arabic",sans-serif;font-size:20px;margin-inline-end:6px}
+.sheet{background:light-dark(#f7fbfb,#10292c);border-radius:12px;padding:10px;overflow-x:auto}
+.sheet svg{display:block;width:100%;min-width:600px;height:auto}
+nav.scroll{display:flex;gap:6px 18px;flex-wrap:nowrap;white-space:nowrap;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg)}
+nav.scroll a{flex:none;text-decoration:none;font-weight:500;padding:8px 0}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:2;justify-content:center}}
+section{border-bottom:1px solid var(--line)}section.alt{background:var(--wash)}
+table{border-collapse:collapse;width:100%;font-size:15.5px;margin-top:6px}
+th,td{text-align:start;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font-family:"Noto Kufi Arabic",sans-serif;font-size:14px;color:var(--muted);font-weight:600}
+ol.flow{padding:0;margin:0;list-style:none;counter-reset:s}
+ol.flow li{counter-increment:s;position:relative;padding:0 46px 18px 0;margin:0}
+ol.flow li::before{content:counter(s);position:absolute;right:0;top:2px;width:32px;height:32px;border-radius:50%;background:var(--teal);color:var(--bg);display:grid;place-items:center;font:600 15px "Noto Kufi Arabic",sans-serif}
+ol.flow li::after{content:"";position:absolute;right:15px;top:38px;bottom:4px;border-right:2px solid var(--line)}
+ol.flow li:last-child::after{display:none}
+.fn{border-top:1px solid var(--line);padding:22px 0 8px}.fn:first-of-type{border-top:0}
+.fn .where{color:var(--muted);font-size:14.5px;margin:2px 0 10px}
+.why{border-inline-start:3px solid var(--fire);padding-inline-start:14px}
+details{border-bottom:1px solid var(--line);padding:4px 0}
+summary{cursor:pointer;font-weight:600;padding:12px 0;list-style-position:inside;min-height:44px}
+summary:focus-visible,a:focus-visible,button:focus-visible{outline:3px solid var(--fire);outline-offset:2px;border-radius:4px}
+details p{margin-inline-start:22px}
+.qgroup{margin-top:26px}.qgroup h3{color:var(--teal);margin-bottom:4px}
+.note{font-size:14.5px;color:var(--muted)}
+.copy{font:500 14px "IBM Plex Sans Arabic",sans-serif;background:var(--teal);color:var(--bg);border:0;border-radius:6px;padding:10px 16px;min-height:44px;cursor:pointer}
+footer{padding:28px max(5vw,16px);color:var(--muted);font-size:15px}
+pre,.scroll{overflow-x:auto}html{scroll-padding-top:72px;scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media(max-width:600px){table{font-size:13.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;white-space:normal;color:var(--muted);font-size:12.5px}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap">
+  <h1>كيف يعمل كود منصة إدارة الكوارث</h1>
+  <p class="lead">دليل للفريق لفهم الواجهة الأمامية (<bdi style="white-space:nowrap">disaster-ops</bdi>) قبل النقاش: ماذا يفعل كل جزء، لماذا اخترنا كل أداة، ولماذا كُتبت الدوال المهمة بهذه الطريقة وليس بغيرها. كل جواب هنا مأخوذ من الكود نفسه، ومعه اسم الملف.</p>
+  <div class="facts">
+   <span><b>٣٢</b>ملفًا في <code>src</code></span>
+   <span><b>٧٠٠٠</b>سطر تقريبًا</span>
+   <span><b>٦</b>مكتبات تشغيل فقط</span>
+   <span><b>٢</b>واجهتان: المواطن وغرفة العمليات</span>
+  </div>
+  <div class="sheet" role="img" aria-label="مخطط البنية: شاشتا المواطن وغرفة العمليات والخريطة تقرأ وتكتب في المخزن المركزي، والمخزن يحفظ في المتصفح ويزامن عبر Supabase ويطلب الحسابات من طبقة الـ API">
+  <svg viewBox="0 0 760 390" xmlns="http://www.w3.org/2000/svg" font-family="IBM Plex Sans Arabic, Tahoma, sans-serif">
+   <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#125D66"/></marker></defs>
+   <g fill="#fff" stroke="#9cc3c6" stroke-width="1.5">
+    <rect x="530" y="20" width="210" height="76" rx="10"/><rect x="275" y="20" width="210" height="76" rx="10"/><rect x="20" y="20" width="210" height="76" rx="10"/>
+    <rect x="110" y="150" width="540" height="84" rx="12" fill="#125D66" stroke="#0b4047"/>
+    <rect x="530" y="290" width="210" height="84" rx="10"/><rect x="275" y="290" width="210" height="84" rx="10"/><rect x="20" y="290" width="210" height="84" rx="10"/>
+   </g>
+   <g text-anchor="middle" direction="rtl" fill="#14201f">
+    <text x="635" y="52" font-size="18" font-weight="600">تطبيق المواطن</text><text x="635" y="80" font-size="14" fill="#566765" direction="ltr">citizen/ · #/citizen</text>
+    <text x="380" y="52" font-size="18" font-weight="600">الخريطة (canvas)</text><text x="380" y="80" font-size="14" fill="#566765" direction="ltr">map/MapView.tsx</text>
+    <text x="125" y="52" font-size="18" font-weight="600">غرفة العمليات</text><text x="125" y="80" font-size="14" fill="#566765" direction="ltr">ops/ · #/ops</text>
+    <text x="380" y="186" font-size="20" font-weight="700" fill="#fff">المخزن المركزي (zustand)</text>
+    <text x="380" y="214" font-size="14.5" fill="#d8eeee">البلاغات · الحوادث · المهام · الإغلاقات · التحقق · السجل</text>
+    <text x="635" y="322" font-size="17" font-weight="600">طبقة الـ API</text><text x="635" y="348" font-size="13.5" fill="#566765">محركات بديلة في المتصفح</text><text x="635" y="366" font-size="12.5" fill="#566765" direction="ltr">api/client.ts</text>
+    <text x="380" y="322" font-size="17" font-weight="600">localStorage</text><text x="380" y="348" font-size="13.5" fill="#566765">حفظ ومزامنة بين التبويبات</text><text x="380" y="366" font-size="12.5" fill="#566765" direction="ltr">store/store.ts</text>
+    <text x="125" y="322" font-size="17" font-weight="600">Supabase</text><text x="125" y="348" font-size="13.5" fill="#566765">مزامنة بين الأجهزة</text><text x="125" y="366" font-size="12.5" fill="#566765" direction="ltr">store/sync.ts</text>
+   </g>
+   <g stroke="#125D66" stroke-width="2" fill="none" marker-start="url(#ar)" marker-end="url(#ar)">
+    <path d="M635 98V148"/><path d="M380 98V148"/><path d="M125 98V148"/>
+    <path d="M600 236L635 288"/><path d="M380 236V288"/><path d="M160 236L125 288"/>
+   </g>
+  </svg>
+  </div>
+ </div>
+</header>
+
+<nav class="scroll" aria-label="أقسام الدليل">
+ <a href="#files">خريطة الملفات</a><a href="#journey">رحلة البلاغ</a><a href="#choices">لماذا هذه الأدوات</a><a href="#functions">الدوال المهمة</a><a href="#qa">أسئلة وأجوبة</a><a href="#limits">ما ليس حقيقيًا بعد</a><a href="#run">التشغيل</a>
+</nav>
+
+<section class="band"><div class="wrap read">
+ <h2>الفكرة في ثلاث جمل</h2>
+ <p>المشروع موقع واحد بواجهتين: <strong>تطبيق المواطن</strong> يرسل بلاغًا عن حريق أو فيضان أو تسرب كيميائي أو زلزال، و<strong>غرفة العمليات</strong> تتحقق منه وتقبله أو ترفضه، ثم تشغّل حساب انتشار الخطر وترسل الوحدات وتنبّه السكان. كل الشاشات تقرأ وتكتب في <strong>مخزن مركزي واحد</strong> (<code>src/store/store.ts</code>)، فلا تتكلم الشاشات مع بعضها مباشرة. كل ما يخص الخادم (المحاكاة، تقييم الطرق، المسارات) يمر من ملف واحد هو <code>src/api/client.ts</code>، حتى نستبدل المحركات البديلة بخادم «مدار» دون تغيير أي شاشة.</p>
+ <p class="note">المدينة افتراضية (٦ × ٦ كم): ١٦٩ تقاطعًا، ٣١٢ طريقًا، ١٩٠٤ مبانٍ، ١٣ منشأة، ١٥ وحدة، شبكة خلايا ٦٠ × ٦٠ بدقة ١٠٠ م، و٦ سيناريوهات جاهزة. كلها في <code>public/data/city.json</code>.</p>
+</div></section>
+
+<section class="band alt" id="files"><div class="wrap">
+ <h2>خريطة الملفات</h2>
+ <p>المجلدات مقسومة حسب <strong>المسؤولية</strong>، وليس حسب نوع الملف: كل ما يخص غرفة العمليات في <code>ops/</code>، وكل ما يحاكي الخادم في <code>api/</code>.</p>
+ <table class="stack"><thead><tr><th>الملف</th><th>ماذا يفعل</th><th>ملاحظة للنقاش</th></tr></thead><tbody>
+  <tr><td><code>main.tsx</code>، <code>App.tsx</code></td><td>نقطة البداية: تحميل الخطوط، تحميل المدينة، اختيار الواجهة من الرابط، وطلب تسجيل الدخول.</td><td>غرفة العمليات للموظفين فقط، والمواطن يرى بلاغاته فقط.</td></tr>
+  <tr><td><code>store/store.ts</code></td><td>حالة التطبيق كلها وكل الأفعال: إرسال بلاغ، قبوله، تشغيل الحساب، إرسال وحدة، الإخلاء، الدعم، نقل المصابين.</td><td>أكبر ملف منطقي (٧٦٠ سطرًا). هو قلب المشروع.</td></tr>
+  <tr><td><code>store/derived.ts</code></td><td>قيم محسوبة من الحالة: الطرق المغلقة الآن، الحادثة النشطة، تقييم الطرق والمنشآت.</td><td>فيه ذاكرة مؤقتة كي لا يُعاد التقييم في كل إطار.</td></tr>
+  <tr><td><code>store/sync.ts</code></td><td>مشاركة البيانات بين الأجهزة عبر Supabase مع دمج التعديلات المتزامنة.</td><td>يعمل فقط إذا وُضع مفتاح Supabase.</td></tr>
+  <tr><td><code>api/contracts.ts</code></td><td>أنواع البيانات (Report، Incident، SimulationRun…) بأسماء حقول وثائق «مدار».</td><td>العقد بين الواجهة والخادم.</td></tr>
+  <tr><td><code>api/client.ts</code>، <code>api/http.ts</code></td><td>البوابة الوحيدة لطلبات الخادم. وضع <code>mock</code> الآن، ووضع <code>http</code> جاهز للملء.</td><td>تبديل الوضع بمتغير بيئة واحد.</td></tr>
+  <tr><td><code>api/mock/engines.ts</code></td><td>محركات بديلة للحريق والفيضان والتسرب والزلزال.</td><td>معاملاتها للعرض فقط، وموسومة <code>ui-standin-0.1</code> في الواجهة.</td></tr>
+  <tr><td><code>api/mock/assessment.ts</code></td><td>تصنيف الطرق والمنشآت حسب الخطر، وحساب مسار الوحدات على شبكة الطرق.</td><td>خوارزمية Dijkstra.</td></tr>
+  <tr><td><code>api/mock/guidance.ts</code></td><td>إرشاد المواطن: طريق الخروج، أقرب ملجأ ومشفى.</td><td>مسارات مشي، والطرق الخطرة تُثقَّل ولا تُحذف.</td></tr>
+  <tr><td><code>map/MapView.tsx</code>، <code>map/terrain.ts</code></td><td>رسم المدينة والخطر والوحدات على canvas، وخطوط الكنتور وتظليل التضاريس.</td><td>ثلاث طبقات canvas.</td></tr>
+  <tr><td><code>ops/*.ts(x)</code></td><td>شاشات غرفة العمليات ومنطقها: التحقق الميداني، تقرير الوضع، الزلزال، انتهاء الخطر، الإحصاءات، تقرير ما بعد الحادثة.</td><td>هذه إضافات واجهة غير موجودة في خادم «مدار».</td></tr>
+  <tr><td><code>citizen/*.tsx</code></td><td>تطبيق المواطن ودليل الهروب.</td><td>يعرض التنبيهات وأمر الإخلاء وإعلان انتهاء الخطر.</td></tr>
+  <tr><td><code>auth/*</code></td><td>تسجيل دخول تجريبي بلا كلمة سر، بدوري مواطن وموظف.</td><td>سيُستبدل بـ Clerk مثل «مدار».</td></tr>
+  <tr><td><code>ui/theme.ts</code></td><td>الألوان والتسميات العربية وتنسيق الأرقام والوقت.</td><td>مشتركة بين React والـ canvas.</td></tr>
+  <tr><td><code>tools/build-city-data.mjs</code></td><td>يحوّل بيانات المدينة (GeoJSON بخطوط الطول والعرض) إلى JSON واحد بالأمتار المحلية.</td><td>يعمل مرة واحدة عند تغيّر البيانات.</td></tr>
+ </tbody></table>
+</div></section>
+
+<section class="band" id="journey"><div class="wrap read">
+ <h2>رحلة بلاغ واحد من الهاتف إلى غرفة العمليات</h2>
+ <p>هذا التسلسل يربط أهم الدوال ببعضها، وهو أفضل طريقة لشرح المشروع في دقيقتين.</p>
+ <ol class="flow">
+  <li><strong>المواطن يرسل البلاغ.</strong> تُستدعى <code>submitReport</code>: تنشئ بلاغًا بمعرّف فريد ورقم تتبع، وحالة «وصل». إذا كان زلزالًا تُضاف قراءة مقياس الاهتزاز.</li>
+  <li><strong>فريق التحقق ينطلق تلقائيًا.</strong> نفس الدالة تبحث عن أقرب فريق متاح يصل فعلًا (بالطرق، مع احترام الإغلاقات)، وترسله عبر <code>dispatchVerification</code>. الحريق والفيضان يفحصهما الدرون بخط مستقيم، والباقي فريق على الأرض.</li>
+  <li><strong>البلاغ يظهر في غرفة العمليات.</strong> المخزن تغيّر، فيُحفظ في <code>localStorage</code>، والتبويبات الأخرى تسمع حدث <code>storage</code>، والأجهزة الأخرى تصلها النسخة عبر Supabase.</li>
+  <li><strong>الغرفة تقرر.</strong> <code>confirmReport</code> تنشئ حادثة (رقمها مثل ح-٠٠١) وتحدد خطورتها من عدد المصابين المبلَّغ، وتغلق المشافي والملاجئ ضمن ٥٠٠ م. أو <code>rejectReport</code> مع السبب، فيراه المواطن.</li>
+  <li><strong>تشغيل الحساب.</strong> <code>startRun</code> تضع مصدر الخطر في موقع الحادثة (<code>placeScenario</code>) ثم تطلب <code>requestRun</code>، فتعمل المحركات وتُرسل التقدّم خطوة بخطوة.</li>
+  <li><strong>تقرير الوضع.</strong> بعد انتهاء الحساب و١٠ ثوانٍ، تقول <code>situationReport</code> إن الوضع تحت السيطرة أو خارجها، وتقترح عدد الوحدات (٣ إلى ١٤). خارج السيطرة يفتح الإخلاء والدعم الإقليمي ثم الوطني.</li>
+  <li><strong>الاستجابة والإغلاق.</strong> إرسال الوحدات بمسارات Dijkstra، نقل المصابين إلى أقرب مشفى متاح، ثم <code>declareAllClear</code> ليصل المواطن إعلان انتهاء الخطر. كل خطوة تكتب سطرًا في السجل.</li>
+ </ol>
+</div></section>
+
+<section class="band alt" id="choices"><div class="wrap">
+ <h2>لماذا هذه الأدوات وليس غيرها</h2>
+ <table class="stack"><thead><tr><th>اخترنا</th><th>بدل</th><th>السبب</th></tr></thead><tbody>
+  <tr><td>React 19 + TypeScript</td><td>JavaScript عادي، Vue، Angular</td><td>React الأوسع انتشارًا وفريق «مدار» يستخدمه في تطبيقه. TypeScript يكشف الخطأ وقت البناء: إذا تغيّر حقل في <code>contracts.ts</code> تظهر كل الأماكن المتأثرة فورًا.</td></tr>
+  <tr><td>Vite</td><td>Create React App، Webpack</td><td>تشغيل فوري وتحديث لحظي أثناء التطوير، وبناء صغير. CRA متوقف عن التطوير.</td></tr>
+  <tr><td>zustand</td><td>Redux، React Context</td><td>مخزن صغير بلا قوالب كثيرة. الأهم: يمكن قراءته خارج React بـ <code>useStore.getState()</code>، وهذا تحتاجه حلقة رسم الخريطة والمزامنة. والمكوّن يشترك بجزء محدد فقط، فلا يُعاد رسم كل شيء عند كل تغيير كما يحدث مع Context.</td></tr>
+  <tr><td>رسم الخريطة على canvas</td><td>Leaflet، Google Maps، SVG</td><td>شروط المشروع تمنع وضع طرق المدينة الوهمية فوق خريطة حقيقية لدمشق، ومكتبات الخرائط مبنية على خطوط الطول والعرض. والمدينة فيها ١٩٠٤ مبانٍ و٣٦٠٠ خلية تتحرك بـ ٦٠ إطارًا في الثانية: SVG بهذا العدد يصبح بطيئًا.</td></tr>
+  <tr><td>رابط بعلامة <code>#</code> (<code>#/ops</code>)</td><td>react-router بمسارات عادية</td><td>الموقع على GitHub Pages، وهو استضافة ثابتة لا تعيد توجيه <code>/citizen</code> إلى الصفحة، فيظهر خطأ 404. الرابط بعد <code>#</code> لا يصل إلى الخادم أصلًا. ولدينا واجهتان فقط، فلا حاجة لمكتبة.</td></tr>
+  <tr><td>localStorage</td><td>قاعدة بيانات من البداية</td><td>الخادم الحقيقي لم يكن متاحًا، فاحتجنا عرضًا يعمل الآن. localStorage يحفظ البيانات بعد إعادة التحميل ويطلق حدثًا للتبويبات الأخرى، فيعمل المواطن والغرفة في تبويبين بلا خادم.</td></tr>
+  <tr><td>Supabase (صف واحد)</td><td>استضافة «مدار» الآن</td><td>استضافة «مدار» تحتاج Node وPostGIS وClerk وأيامًا من العمل والاختبار. Supabase مجاني ويعطي قاعدة بيانات وإشعارًا فوريًا بالتغيير، فيكفي جسرًا مؤقتًا بين الأجهزة.</td></tr>
+  <tr><td>خطوط <code>@fontsource</code></td><td>رابط Google Fonts</td><td>الخطوط تُبنى مع الموقع وتُخدم منه، فتعمل بلا إنترنت خارجي ولا ترسل طلبات لطرف ثالث.</td></tr>
+  <tr><td>oxlint</td><td>ESLint</td><td>أسرع بكثير ولا يحتاج إعدادًا طويلًا.</td></tr>
+ </tbody></table>
+</div></section>
+
+<section class="band" id="functions"><div class="wrap read">
+ <h2>الدوال المهمة، ولماذا كُتبت هكذا</h2>
+
+ <div class="fn"><h3><code>requestRun</code></h3><p class="where">src/api/client.ts</p>
+  <p>تطلب حساب سيناريو. تُرجع أولًا «غلافًا» فارغًا بحالة <code>ready</code>، ثم <code>running</code> بنسبة تقدّم، ثم النتيجة <code>finished</code> أو <code>failed</code>، عبر <code>onUpdate</code>.</p>
+  <p class="why"><strong>لماذا هكذا؟</strong> لأن الخادم الحقيقي سيعمل بنفس الأسلوب: طلب، ثم متابعة الحالة، ثم قراءة الإطارات. كتبنا البديل بنفس الشكل حتى لا تتغير الشاشات حين نربط «مدار». والفشل لا يرمي خطأ يكسر الواجهة، بل يرجع تشغيلًا بحالة <code>failed</code> ومعه السبب.</p></div>
+
+ <div class="fn"><h3><code>mulberry32</code> و<code>hashString</code></h3><p class="where">src/api/mock/engines.ts</p>
+  <pre><code>const seed = (city.meta.seed ^ hashString(`${scenario.id}@${scenario.x},${scenario.y}`)) &gt;&gt;&gt; 0;</code></pre>
+  <p>مولّد أرقام عشوائية يأخذ بذرة، ودالة تحوّل النص إلى رقم (FNV-1a).</p>
+  <p class="why"><strong>لماذا لا <code>Math.random</code>؟</strong> لأنه لا يقبل بذرة، فكل تشغيل يعطي حريقًا مختلفًا. مع البذرة يعطي نفس السيناريو في نفس الموقع نفس النتيجة على كل تبويب وكل جهاز. لذلك لا نحفظ نتائج المحاكاة ولا نزامنها: كل جهاز يعيد حسابها ويصل لنفس الشيء.</p></div>
+
+ <div class="fn"><h3><code>route</code></h3><p class="where">src/api/mock/assessment.ts</p>
+  <p>أسرع مسار لوحدة على شبكة الطرق بخوارزمية Dijkstra. وزن كل طريق هو <strong>الزمن</strong> (الطول ÷ السرعة، بحد أقصى ٣٠ كم/س)، وليس المسافة. تحترم الطرق باتجاه واحد، وتتجاوز الطرق المستبعدة والمغلقة.</p>
+  <p class="why"><strong>لماذا Dijkstra بلا طابور أولويات (heap)؟</strong> الشبكة فيها ١٦٩ تقاطعًا فقط، فالبحث الخطي عن الأقرب سريع جدًا هنا وأسهل قراءةً. إذا كبرت المدينة نضيف heap. <strong>ولماذا لا A*؟</strong> المكسب صغير على شبكة بهذا الحجم. وإذا لم يوجد مسار تُرجع <code>unreachable</code> مع السبب، ولا ترسم أبدًا خطًا مستقيمًا، لأن الخط المستقيم يوهم بطريق غير موجود.</p></div>
+
+ <div class="fn"><h3><code>guide</code></h3><p class="where">src/api/mock/guidance.ts</p>
+  <p>طريق المواطن للخروج وأقرب ملجأ ومشفى، مشيًا على الأقدام.</p>
+  <p class="why"><strong>لماذا لا تُحذف الطرق الخطرة كما في مسار الوحدات؟</strong> لأن المواطن قد يكون داخل المنطقة الخطرة أصلًا، فلو حذفناها لن يجد طريقًا للخروج. بدلًا من ذلك يُحسب المتر على طريق مستبعد كخمسة أمتار، وعلى طريق «يحتاج مراجعة» كمتر ونصف، ويقول المسار كم مترًا منه ما زال داخل المنطقة.</p></div>
+
+ <div class="fn"><h3><code>submitReport</code></h3><p class="where">src/store/store.ts</p>
+  <p>تنشئ البلاغ، ثم ترسل أقرب فريق تحقق متاح يصل فعلًا. زلزال؟ لا فريق، بل قراءة مقياس الاهتزاز، وإذا كان هناك زلزال مقبول ينضم إليه البلاغ.</p>
+  <p class="why"><strong>لماذا الترتيب حسب زمن الرحلة لا المسافة؟</strong> فريق أقرب بخط مستقيم قد يكون نهر أو طريق مغلق بينه وبين البلاغ. ولماذا <code>clientRequestId</code>؟ لأن الخادم الحقيقي يستخدمه لمنع تكرار البلاغ إذا ضغط المواطن «إرسال» مرتين أو أعيد الطلب.</p></div>
+
+ <div class="fn"><h3><code>confirmReport</code></h3><p class="where">src/store/store.ts</p>
+  <p>تحوّل البلاغ إلى حادثة، تحدد الخطورة (أكثر من مصابَين: عالية)، وتغلق المشافي والملاجئ ضمن ٥٠٠ م. الزلزال حادثة واحدة على كامل المدينة مع تنبيه لكل المواطنين، ويبدأ حساب الأضرار فورًا.</p>
+  <p class="why"><strong>لماذا تُحدَّث المدينة نفسها؟</strong> لأن كل شيء يقرأ <code>city</code> المبنية بـ <code>withFacilityStates</code>: المدينة الأصلية مع حالات المنشآت فوقها. هكذا يرى المسار والإرشاد والخريطة نفس الحالة دون أن يتذكر كل منها الإغلاقات وحده.</p></div>
+
+ <div class="fn"><h3><code>closuresIn</code></h3><p class="where">src/store/store.ts</p>
+  <pre><code>c.validFromSeconds &lt;= to &amp;&amp; (c.validToSeconds === null || c.validToSeconds &gt; from)</code></pre>
+  <p class="why"><strong>لماذا «أي تداخل» يكفي لإغلاق الطريق في كل النافذة؟</strong> هذه قاعدة «مدار» نفسها: الأسلم أن نعتبر الطريق مغلقًا إذا كان مغلقًا في أي لحظة من نافذة التخطيط، بدل أن نرسل وحدة عليه فتجده مغلقًا في منتصف الرحلة.</p></div>
+
+ <div class="fn"><h3><code>currentAssessment</code></h3><p class="where">src/store/derived.ts</p>
+  <p>تقييم الطرق والمنشآت للتشغيل النشط ضمن النافذة الزمنية.</p>
+  <p class="why"><strong>لماذا فيها ذاكرة (memo)؟</strong> الخريطة ترسم ٦٠ مرة في الثانية، والتقييم يمر على كل الطرق والخلايا. نبني مفتاحًا من رقم التشغيل والوقت والطرق المغلقة، وإذا لم يتغير نعيد النتيجة السابقة. <strong>لماذا لا <code>useMemo</code>؟</strong> لأن حلقة الرسم ليست مكوّن React، فنحتاج ذاكرة على مستوى الوحدة يستخدمها الطرفان.</p></div>
+
+ <div class="fn"><h3>أغلفة السجل حول الأفعال</h3><p class="where">نهاية src/store/store.ts</p>
+  <p>كل فعل مهم (إرسال، قبول، رفض، إرسال وحدة…) مغلّف بدالة تكتب سطرًا في السجل ثم تستدعي الأصل.</p>
+  <p class="why"><strong>لماذا لا نكتب السجل داخل كل فعل؟</strong> حتى يبقى كود الفعل عن الحالة فقط، ويكون كل نص السجل في مكان واحد. وحتى الاستدعاءات الداخلية (مثل <code>dispatchSuggested</code> التي تستدعي <code>assignUnit</code>) تمر من الغلاف، فلا يضيع سطر.</p></div>
+
+ <div class="fn"><h3>الحفظ والمزامنة: <code>subscribe</code> و<code>adopt</code></h3><p class="where">src/store/store.ts</p>
+  <p>عند أي تغيير يقارن المشترك المراجع (<code>s.reports === prev.reports</code>…) ويحفظ فقط إذا تغيّر شيء محفوظ. تبويب آخر غيّر البيانات؟ حدث <code>storage</code> يستدعي <code>adopt</code>.</p>
+  <p class="why"><strong>لماذا مقارنة المراجع تكفي؟</strong> لأننا لا نعدّل المصفوفات في مكانها أبدًا، بل ننشئ نسخة جديدة (<code>map</code>، <code>[...]</code>). فالمرجع الجديد يعني تغييرًا حقيقيًا، والمقارنة رخيصة جدًا. والعلَمان <code>writing</code> و<code>fromRemote</code> يمنعان إعادة إرسال ما وصلنا من الآخرين، وإلا دخلنا في حلقة لا تنتهي.</p></div>
+
+ <div class="fn"><h3><code>push</code> و<code>mergeState</code></h3><p class="where">src/store/sync.ts</p>
+  <pre><code>.update({ state, version: version + 1 }).eq("id", ROOM).eq("version", version)</code></pre>
+  <p>الحالة كلها صف واحد في جدول <code>ops_rooms</code> مع رقم إصدار. الجهاز يكتب فقط إذا كان الصف ما زال بالإصدار الذي رآه. إذا سبقه جهاز آخر: يقرأ الأحدث، ويدمج عنصرًا عنصرًا حسب المعرّف، ويعيد المحاولة.</p>
+  <p class="why"><strong>لماذا لا نكتب فوق الصف ببساطة؟</strong> لو أرسل المواطن بلاغًا وقبلت الغرفة بلاغًا آخر في نفس الثانية، لضاع أحدهما. هذا يسمى «التزامن المتفائل» (optimistic concurrency). والدمج ثلاثي: ما غيّره هذا الجهاز منذ آخر نسخة يفوز، والباقي يؤخذ من الصف. والإشعار الفوري من Supabase Realtime، ومعه فحص لرقم الإصدار كل ٤ ثوانٍ احتياطًا إذا انقطع الاتصال.</p></div>
+
+ <div class="fn"><h3><code>uid</code> بـ <code>crypto.randomUUID</code></h3><p class="where">src/store/store.ts</p>
+  <p class="why"><strong>لماذا لا عدّاد ١، ٢، ٣؟</strong> لأن جهازين قد ينشئان «البلاغ ٤» في نفس اللحظة، والدمج يعتمد على المعرّف. المعرّف العشوائي لا يتكرر بين الأجهزة.</p></div>
+
+ <div class="fn"><h3><code>useRoute</code></h3><p class="where">src/App.tsx</p>
+  <p class="why"><strong>لماذا يقرأ الرابط وقت الرسم بدل حفظه في state؟</strong> تسجيل الدخول يغيّر المستخدم والرابط معًا، وحدث <code>hashchange</code> يصل بعد رسمة واحدة، فتظهر للحظة الشاشة الخطأ. القراءة المباشرة تمنع ذلك، والحدث يُستخدم فقط لطلب إعادة الرسم.</p></div>
+
+ <div class="fn"><h3>جلسة لكل تبويب</h3><p class="where">src/auth/session.ts</p>
+  <p class="why"><strong>لماذا الحسابات في localStorage والمستخدم الحالي في sessionStorage؟</strong> الحسابات تبقى بين الزيارات، فيعود المواطن ويرى بلاغاته. والمستخدم الحالي خاص بكل تبويب، فيكون تبويب غرفة العمليات وتبويب مواطن في نفس المتصفح أثناء العرض.</p></div>
+
+ <div class="fn"><h3>ثلاث طبقات canvas</h3><p class="where">src/map/MapView.tsx</p>
+  <p class="why"><strong>لماذا لا طبقة واحدة؟</strong> الأساس (تضاريس، مبانٍ، طرق) ثابت ولا يُعاد رسمه إلا عند التكبير أو التحريك. الطبقة الحية (الخطر، الوحدات، المسارات) تُرسم كل إطار. وطبقة الرياح خطوط تتلاشى. فصلها يوفر رسم آلاف العناصر الثابتة ٦٠ مرة في الثانية. وخلايا الخطر تُرسم مربعات ١٠٠ م بلا تنعيم، لأن هذه دقتها الحقيقية، والتنعيم يوحي بتفاصيل غير موجودة.</p></div>
+</div></section>
+
+<section class="band alt" id="qa"><div class="wrap read">
+ <h2>أسئلة متوقعة في النقاش</h2>
+ <p class="note">اضغط على السؤال لرؤية الجواب.</p>
+
+ <div class="qgroup"><h3>البنية</h3>
+  <details><summary>أين الخادم (Backend)؟</summary><p>الخادم «مدار» مشروع منفصل، مبني على Node وقاعدة بيانات PostGIS. هذه الواجهة تعمل الآن بمحركات بديلة داخل المتصفح بنفس شكل بيانات «مدار»، لأن الخادم لم يكن مستضافًا. حين يُستضاف، نملأ <code>api/http.ts</code> ونضع <code>VITE_API_MODE=http</code>.</p></details>
+  <details><summary>كيف نبدّل إلى الخادم الحقيقي دون تغيير الشاشات؟</summary><p>الشاشات لا تعرف من أين تأتي البيانات: تستدعي فقط دوال <code>client.ts</code> وتستخدم أنواع <code>contracts.ts</code>. نكتب في <code>http.ts</code> تحويل ردود الخادم إلى هذه الأنواع، فتبقى الشاشات كما هي. هذا نمط «المحوّل» (Adapter).</p></details>
+  <details><summary>لماذا المخزن مركزي وليس state داخل كل مكوّن؟</summary><p>لأن البلاغ الواحد يظهر في قائمة الغرفة والخريطة وتطبيق المواطن والإحصاءات والسجل. لو كان في كل مكوّن نسخة لاختلفت النسخ. مخزن واحد يعني مصدرًا واحدًا للحقيقة، ويسهّل الحفظ والمزامنة في مكان واحد.</p></details>
+  <details><summary>لماذا الإحداثيات بالأمتار وليس بخطوط الطول والعرض؟</summary><p>بيانات المدينة تقول إن موقعها الجغرافي تقريبي وللرسم فقط. بالأمتار المحلية تصبح المسافة <code>Math.hypot(dx, dy)</code> مباشرة، وخلايا ١٠٠ م بسيطة. الأداة <code>build-city-data.mjs</code> تحوّل مرة واحدة وتتحقق من التحويل على كل تقاطع.</p></details>
+ </div>
+
+ <div class="qgroup"><h3>المحاكاة والحساب</h3>
+  <details><summary>كيف يعمل محرك الحريق؟</summary><p>أوتوماتا خلوية (cellular automaton) على شبكة الوقود: كل خلية غير محترقة أو مشتعلة أو منتهية، والاشتعال ينتقل للجيران باحتمال يتأثر بالوقود والرياح والميل والرطوبة، والاحتمال من المولّد ذي البذرة، فتتكرر النتيجة نفسها.</p></details>
+  <details><summary>والفيضان والتسرب والزلزال؟</summary><p>الفيضان ينقل الماء بين الخلايا حسب فرق منسوب سطح الماء مع حفظ الحجم: كل ماء يدخل (مطر أو جريان النهر) أو يخرج (تسرّب في التربة أو تصريف) يُسجَّل في ميزانية، فلا يُخلق ماء من لا شيء. التسرب الكيميائي مادة افتراضية تنتقل مع الرياح (advection) وتنتشر (diffusion). الزلزال مؤشر ضرر ثابت لكل مبنى بأربع فئات: لا ضرر، خفيف، متوسط، شديد.</p></details>
+  <details><summary>هل أرقام المحركات حقيقية؟</summary><p>لا. معاملاتها افتراضات للعرض، وكل تشغيل موسوم <code>ui-standin-0.1</code> و«أكاديمي غير معاير» في الواجهة. تتبع قواعد العقد (شبكة ١٠٠ م، زمن منذ البداية، اتجاه الرياح «من») حتى تتصرف الشاشات كما ستتصرف مع نتائج «مدار».</p></details>
+  <details><summary>لماذا لا تقول الواجهة إن الطريق «آمن»؟</summary><p>لأن النموذج لا يعرف أن الطريق آمن، يعرف فقط أنه لم يُعلَّم كخطر. لذلك التصنيفات ثلاثة: «غير معلَّم»، «يحتاج مراجعة»، «مستبعد». هذه من قواعد المشروع، وكلمة «آمن» قد تقتل شخصًا يثق بها.</p></details>
+  <details><summary>كيف يُقرَّر أن الوضع خارج السيطرة؟</summary><p>من نتائج الحساب نفسها: مساحة الخطر، المباني والسكان داخله، هل وصل مشفى أو ملجأ، وهل ما زال يتمدد. عتبات ثابتة لكل نوع خطر، مضبوطة على مدينة التدريب (<code>ops/situation.ts</code>). ليست نموذجًا علميًا لقدرة الاستجابة، وهذا مكتوب في الكود.</p></details>
+ </div>
+
+ <div class="qgroup"><h3>البيانات والمزامنة</h3>
+  <details><summary>كيف ينتقل البلاغ من تبويب إلى آخر؟</summary><p>المخزن يحفظ في <code>localStorage</code> عند كل تغيير. المتصفح يطلق حدث <code>storage</code> في التبويبات الأخرى، فتأخذ النسخة الجديدة عبر <code>adopt</code>.</p></details>
+  <details><summary>ولماذا لم يظهر بلاغ حيدر من هاتفه على اللابتوب؟</summary><p>لأن localStorage خاص بكل متصفح على كل جهاز. لذلك أضفنا <code>sync.ts</code> مع Supabase: صف مشترك في قاعدة بيانات، وكل جهاز يقرأ ويكتب فيه.</p></details>
+  <details><summary>ماذا يحدث إذا كتب جهازان في نفس اللحظة؟</summary><p>الأول ينجح ويرفع رقم الإصدار. الثاني يفشل شرطه (الإصدار تغيّر)، فيقرأ الصف الجديد ويدمج تعديلاته فوقه ويعيد المحاولة حتى ٨ مرات. جربناه: بلاغان في نفس اللحظة من جهازين وبقي الاثنان.</p></details>
+  <details><summary>لماذا لا نزامن نتائج المحاكاة؟</summary><p>لأنها كبيرة (إطارات لكل الخلايا)، ولأن نفس السيناريو والبذرة يعطيان نفس النتيجة على كل جهاز. نزامن فقط رقم السيناريو، وكل جهاز يحسب.</p></details>
+  <details><summary>هل مفتاح Supabase في الكود خطر؟</summary><p>المفتاح المستخدم هو المفتاح العام (anon) المصمم ليكون في المتصفح. لكن صلاحيات الجدول مفتوحة للعرض، فأي شخص لديه الموقع يقرأ ويكتب. هذا مقبول لعرض تدريبي ببيانات وهمية فقط، ولا نضع فيه بيانات شخصية حقيقية.</p></details>
+ </div>
+
+ <div class="qgroup"><h3>الواجهة والجودة</h3>
+  <details><summary>لماذا الألوان والتسميات في <code>theme.ts</code> وليس CSS فقط؟</summary><p>لأن الـ canvas يرسم بـ JavaScript ولا يقرأ متغيرات CSS بسهولة. ملف واحد يعطي نفس لون الحريق للخريطة واللوحات، ونفس التسميات العربية في كل مكان.</p></details>
+  <details><summary>لماذا عرض الوقت «ت+دد:ثث» وليس ساعة حقيقية؟</summary><p>زمن المحاكاة يُقاس من بداية الخطر، وليس تاريخًا حقيقيًا. عرضه كساعة يوحي بأن الحدث وقع فعلًا في ذلك الوقت.</p></details>
+  <details><summary>كيف نتأكد أن الكود سليم؟</summary><p><code>npm run build</code> يشغّل فحص TypeScript أولًا ثم البناء، و<code>npm run lint</code> يشغّل oxlint. ليس في المشروع اختبارات وحدات بعد؛ أفضل البدايات لها: <code>mergeState</code> و<code>route</code> و<code>closuresIn</code>، لأنها منطق صافٍ بلا واجهة.</p></details>
+  <details><summary>ما فائدة <code>__BUILD_ID__</code> في الشريط العلوي؟</summary><p>يعرض أول ٧ أحرف من رقم الـ commit في النسخة المنشورة. إذا رأى أحد رقمًا قديمًا نعرف أن المتصفح يعرض نسخة مخزنة قديمة.</p></details>
+  <details><summary>لماذا <code>StrictMode</code>؟</summary><p>في التطوير يشغّل React بعض الدوال مرتين ليكشف الآثار الجانبية الخاطئة مبكرًا. لا أثر له في النسخة المنشورة.</p></details>
+ </div>
+</div></section>
+
+<section class="band" id="limits"><div class="wrap read">
+ <h2>ما ليس حقيقيًا بعد</h2>
+ <p>الأفضل أن نقولها نحن قبل أن يسأل عنها أحد:</p>
+ <ul>
+  <li>محركات المحاكاة وتقييم الطرق والإرشاد <strong>بدائل للعرض</strong>، وستأتي من «مدار».</li>
+  <li>تسجيل الدخول <strong>تجريبي بلا كلمة سر</strong>، وسيُستبدل بـ Clerk.</li>
+  <li>فرق التحقق، تقرير الوضع، المقياس الزلزالي، انتهاء الخطر، السجل والإحصاءات <strong>إضافات واجهة</strong> غير موجودة في خادم «مدار».</li>
+  <li>قراءة المقياس الزلزالي وتقارير الفرق الميدانية <strong>محاكاة</strong>، ثابتة لكل بلاغ.</li>
+  <li>المزامنة بين الأجهزة <strong>جسر مؤقت</strong> بلا منطق خادم، وزر «إعادة التجربة» يمسح البيانات من كل الأجهزة.</li>
+  <li>لا توجد اختبارات وحدات بعد.</li>
+ </ul>
+</div></section>
+
+<section class="band alt" id="run"><div class="wrap read">
+ <h2>التشغيل محليًا</h2>
+ <p><button class="copy" type="button" id="cp">نسخ الأوامر</button> <span id="cpm" class="note" role="status"></span></p>
+<pre><code id="cmds">npm install
+npm run dev     # #/ops غرفة العمليات، #/citizen تطبيق المواطن
+npm run build
+npm run lint</code></pre>
+ <p>افتح <code>#/citizen</code> في تبويب ثانٍ: البلاغ المرسل هناك يظهر فورًا في غرفة العمليات. للمشاركة بين جهازين، راجع <code>docs/realtime-sync.md</code>.</p>
+</div></section>
+
+<footer>محاكاة أكاديمية ببيانات افتراضية، وليست للطوارئ الحقيقية. نسخة هذا الدليل في المستودع: <code>docs/guide/code-walkthrough.html</code>.</footer>
+
+<script>
+{
+ const b=document.getElementById('cp'),m=document.getElementById('cpm');
+ b.addEventListener('click',async()=>{
+  try{await navigator.clipboard.writeText(document.getElementById('cmds').textContent);m.textContent='نُسخت الأوامر.'}
+  catch{m.textContent='تعذّر النسخ: حدّد النص وانسخه يدويًا.'}
+ });
+}
+</script>
+</body>
+</html>

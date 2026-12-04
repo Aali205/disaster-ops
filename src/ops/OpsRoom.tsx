@@ -8,6 +8,7 @@ import { Detail } from "./Detail";
 import { C, CLASS, DAMAGE, HAZARD, REPORT_STATUS, ago, clock, fmt } from "../ui/theme";
 import { HazardIcon } from "../ui/icons";
 import { API_MODE } from "../api/client";
+import { useSync } from "../store/sync";
 import { UserMenu } from "../auth/SignIn";
 import { phaseOf, useNow, verifierName } from "./verification";
 import { QuakeDecisionWindow } from "./QuakeDecision";
@@ -21,6 +22,7 @@ function TopBar({ city }: { city: City }) {
   const resetDemo = useStore((s) => s.resetDemo);
   const [askReset, setAskReset] = useState(false);
   const [stats, setStats] = useState(false);
+  const sync = useSync((s) => s.status);
   return (
     <header className="topbar">
       <div className="topbar__brand">
@@ -36,15 +38,13 @@ function TopBar({ city }: { city: City }) {
         <strong>{run?.status === "finished" ? `ت+${clock(elapsed)}` : "—"}</strong>
       </div>
       <div className="topbar__end">
-        <span className="topbar__mode" title={API_MODE === "mock" ? "النتائج من محرك بديل داخل المتصفح حتى ربط الخادم" : "متصل بخادم المشروع"}>
-          {API_MODE === "mock" ? "بيانات محلية، غير متصل بالخادم" : "متصل بالخادم"}
-        </span>
+        <SyncBadge />
         <button type="button" className="btn btn--ghost" onClick={() => setStats(true)}>الإحصائيات</button>
         <a className="btn btn--ghost" href="#/citizen" target="_blank" rel="noreferrer">فتح تطبيق المواطن</a>
         <UserMenu />
         {askReset ? (
           <span className="ask ask--inline" role="alertdialog" aria-label="تأكيد إعادة التجربة">
-            <span>تُحذف البلاغات والمهام المحلية في هذا المتصفح.</span>
+            <span>{sync === "off" ? "تُحذف البلاغات والمهام المحلية في هذا المتصفح." : "تُحذف البلاغات والمهام من كل الأجهزة المتصلة."}</span>
             <button type="button" className="btn btn--danger btn--small" onClick={() => { resetDemo(); setAskReset(false); }} autoFocus>تأكيد الإعادة</button>
             <button type="button" className="btn btn--ghost btn--small" onClick={() => setAskReset(false)}>تراجع</button>
           </span>
@@ -54,6 +54,24 @@ function TopBar({ city }: { city: City }) {
       </div>
     </header>
   );
+}
+
+const SYNC_TEXT = {
+  live: ["مشاركة مباشرة بين الأجهزة", "البلاغات والحوادث والمهام تصل إلى كل جهاز يفتح الموقع"],
+  connecting: ["جارٍ الاتصال بالمشاركة…", "يتصل بقاعدة البيانات المشتركة"],
+  error: ["المشاركة متوقفة، يُعاد المحاولة", ""],
+} as const;
+
+/** Where the data lives: this browser only, or shared with every device. */
+function SyncBadge() {
+  const { status, detail } = useSync();
+  if (status === "off") return (
+    <span className="topbar__mode" title={API_MODE === "mock" ? "النتائج من محرك بديل داخل المتصفح حتى ربط الخادم" : "متصل بخادم المشروع"}>
+      {API_MODE === "mock" ? "بيانات محلية، غير متصل بالخادم" : "متصل بالخادم"}
+    </span>
+  );
+  const [text, title] = SYNC_TEXT[status];
+  return <span className={`topbar__mode topbar__mode--${status}`} role="status" title={detail || title}>{text}</span>;
 }
 
 function Queue() {

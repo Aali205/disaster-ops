@@ -1,5 +1,6 @@
 # Builds the app on every push to main and publishes it to GitHub Pages.
-# It runs in mock mode (the in-browser stand-in engines): no backend or keys are needed.
+# It runs in mock mode (the in-browser stand-in engines): no backend is needed. The optional
+# SYNC_URL / SYNC_KEY secrets turn on sharing data between devices (docs/realtime-sync.md).
 name: Deploy to GitHub Pages
 
 on:
@@ -30,6 +31,9 @@ jobs:
         env:
           PAGES_BASE: /${{ github.event.repository.name }}/
           VITE_API_MODE: mock
+          # cross-device sync (docs/realtime-sync.md); empty secrets leave it off
+          VITE_SYNC_URL: ${{ secrets.SYNC_URL }}
+          VITE_SYNC_KEY: ${{ secrets.SYNC_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
